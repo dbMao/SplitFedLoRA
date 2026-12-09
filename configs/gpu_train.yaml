@@ -42,6 +42,8 @@ data:
 
   heterogeneity: 0.5
 
+  noise_std: 0.15
+  shift_scale: 1.0
 
 # ==========================================
 # Model Configuration

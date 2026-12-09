@@ -193,7 +193,17 @@ def validate_config(config: dict[str, Any]) -> None:
         minimum=0.0,
         maximum=1.0
     )
+    _check_number(
+        data,
+        "noise_std",
+        minimum=0.0
+    )
 
+    _check_number(
+        data,
+        "shift_scale",
+        minimum=0.0
+    )
     # --------------------------------------
     # 5. Model
     # --------------------------------------

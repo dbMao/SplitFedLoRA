@@ -35,18 +35,32 @@ runtime:
 # ==========================================
 
 data:
+  # 客户端数量
   num_clients: 2
 
+  # 每个客户端的训练样本数量
   train_samples_per_client: 64
+
+  # 每个客户端固定诊断样本数量
   probe_samples_per_client: 32
 
+  # 输入特征维度
   input_dim: 16
+
+  # 序列长度
   sequence_length: 8
+
+  # 分类类别数量
   num_classes: 3
 
-  # 客户端数据异构程度
-  # 具体的数据生成机制将在 P1 实现
+  # 客户端特征分布异构程度 [0, 1]
   heterogeneity: 0.5
+
+  # 数据生成噪声标准差
+  noise_std: 0.15
+
+  # 客户端特征偏移的基础尺度
+  shift_scale: 1.0
 
 
 # ==========================================
