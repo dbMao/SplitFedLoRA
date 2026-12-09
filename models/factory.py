@@ -1,4 +1,5 @@
 import torch.nn as nn
+import copy
 
 from models.client import ClientModel
 from models.server import ServerModel
@@ -127,3 +128,38 @@ def build_split_models(config):
     )
 
     return client, server
+
+def build_federated_models(config):
+    """
+    创建多客户端模型和一个共享服务器模型。
+
+    所有客户端：
+        1. 初始参数完全相同。
+        2. 参数存储相互独立。
+        3. 后续可以独立训练。
+
+    服务器：
+        只有一个实例，由所有客户端共享。
+
+    Returns:
+        clients: 客户端模型列表
+        server: 共享服务器模型
+    """
+
+    num_clients = config["data"]["num_clients"]
+
+    if num_clients < 1:
+        raise ValueError(
+            f"num_clients must be >= 1, got {num_clients}"
+        )
+
+    # 创建一套初始客户端模型和服务器模型
+    base_client, server = build_split_models(config)
+
+    # 深拷贝生成独立客户端
+    clients = [
+        copy.deepcopy(base_client)
+        for _ in range(num_clients)
+    ]
+
+    return clients, server
