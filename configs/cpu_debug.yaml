@@ -1,0 +1,138 @@
+# ==========================================
+# Experiment Configuration
+# ==========================================
+
+experiment:
+  name: splitfedlora_cpu_debug
+  seed: 42
+
+
+# ==========================================
+# Runtime Configuration
+# ==========================================
+
+runtime:
+  device: cpu
+
+  # 是否允许 CUDA 不可用时自动回退到 CPU
+  # Debug 阶段明确使用 CPU，因此关闭
+  allow_fallback: false
+
+  # 是否开启混合精度
+  mixed_precision: false
+
+  # 可选: fp16 / bf16
+  precision: fp16
+
+  # 阶段性停止条件
+  stop:
+    after_round: 3
+    after_phase: post_aggregation
+
+
+# ==========================================
+# Data Configuration
+# ==========================================
+
+data:
+  num_clients: 2
+
+  train_samples_per_client: 64
+  probe_samples_per_client: 32
+
+  input_dim: 16
+  sequence_length: 8
+  num_classes: 3
+
+  # 客户端数据异构程度
+  # 具体的数据生成机制将在 P1 实现
+  heterogeneity: 0.5
+
+
+# ==========================================
+# Model Configuration
+# ==========================================
+
+model:
+  hidden_dim: 16
+
+  num_heads: 2
+  num_layers: 2
+
+  # 客户端包含多少层 Transformer Block
+  # 第二部分交给服务器
+  split_layer: 1
+
+  dropout: 0.0
+
+
+# ==========================================
+# LoRA Configuration
+# ==========================================
+
+lora:
+  rank: 2
+  alpha: 4
+  dropout: 0.0
+
+
+# ==========================================
+# Training Configuration
+# ==========================================
+
+training:
+  rounds: 3
+
+  local_epochs: 1
+  batch_size: 4
+
+  optimizer: adamw
+
+  learning_rate: 0.001
+  weight_decay: 0.01
+
+  betas: [0.9, 0.999]
+
+  gradient_clip_norm: 1.0
+
+
+# ==========================================
+# Aggregation Configuration
+# ==========================================
+
+aggregation:
+  method: fedavg
+
+  # 每隔多少轮进行一次客户端 LoRA 聚合
+  interval: 3
+
+
+# ==========================================
+# Diagnostics Configuration
+# ==========================================
+
+diagnostics:
+  enabled: true
+
+  representation: true
+  gradient: true
+  optimizer_state: true
+  adaptation: true
+
+  # 每轮都进行诊断记录
+  every_n_rounds: 1
+
+  # 固定 Probe Dataset 的最大采样数量
+  max_probe_samples_per_client: 32
+
+
+# ==========================================
+# Output Configuration
+# ==========================================
+
+output:
+  root: outputs
+
+  save_checkpoints: true
+
+  checkpoint_every_rounds: 1
