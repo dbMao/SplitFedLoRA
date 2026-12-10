@@ -24,38 +24,48 @@ def train_splitfed_round(
     record_diagnostics=False,
     probe_loaders=None,
     diagnostic_criterion=None,
+    stop_after_stage="post_aggregation",
 ):
     """
-    执行一个完整的 SplitFedLoRA 联邦训练轮次。
+    执行一个完整或部分 SplitFedLoRA Round。
 
-    训练机制：
-        1. 可选：记录 Round Start 状态。
-        2. 多客户端激活值拼接式 Split Learning。
-        3. 可选：记录 Pre-Aggregation 状态。
-        4. 客户端参数 FedAvg。
-        5. 可选：记录 Post-Aggregation 状态。
+    stop_after_stage 支持：
 
-    Returns:
-        training:
-            本轮训练统计。
+        round_start:
+            记录本轮开始状态后停止。
 
-        aggregation:
-            本轮聚合统计。
+        pre_aggregation:
+            完成本地训练及聚合前诊断后停止。
 
-        diagnostics:
-            可选的三个阶段诊断结果。
+        post_aggregation:
+            完成训练、聚合及聚合后诊断。
+
     """
 
-    # =====================================
-    # 1. 检查诊断配置
-    # =====================================
+    valid_stages = {
+        "round_start",
+        "pre_aggregation",
+        "post_aggregation",
+    }
+
+    if stop_after_stage not in valid_stages:
+        raise ValueError(
+            f"Invalid stop_after_stage: {stop_after_stage}"
+        )
+
+    if (
+        stop_after_stage != "post_aggregation"
+        and not record_diagnostics
+    ):
+        raise ValueError(
+            "Stopping before aggregation requires diagnostics."
+        )
 
     if record_diagnostics:
 
         if probe_loaders is None:
             raise ValueError(
-                "probe_loaders are required when "
-                "record_diagnostics=True."
+                "probe_loaders are required when diagnostics are enabled."
             )
 
         if len(probe_loaders) != len(clients):
@@ -69,7 +79,7 @@ def train_splitfed_round(
     diagnostics = None
 
     # =====================================
-    # 2. Round Start 诊断
+    # 1. Round Start
     # =====================================
 
     if record_diagnostics:
@@ -82,8 +92,26 @@ def train_splitfed_round(
             device=device,
         )
 
+        diagnostics = {
+            "round_start": round_start,
+        }
+
+    else:
+        round_start = None
+
+    # 如果要求在 Round Start 后停止
+    if stop_after_stage == "round_start":
+
+        return {
+            "training": None,
+            "aggregation": None,
+            "diagnostics": diagnostics,
+            "completed": False,
+            "stopped_at": "round_start",
+        }
+
     # =====================================
-    # 3. 多客户端激活值拼接训练
+    # 2. 多客户端激活值拼接训练
     # =====================================
 
     training_stats = train_federated_round(
@@ -98,7 +126,7 @@ def train_splitfed_round(
     )
 
     # =====================================
-    # 4. Pre-Aggregation 诊断
+    # 3. Pre-Aggregation
     # =====================================
 
     if record_diagnostics:
@@ -111,8 +139,31 @@ def train_splitfed_round(
             device=device,
         )
 
+        diagnostics["pre_aggregation"] = pre_aggregation
+
+        diagnostics["local_training_change"] = (
+            compare_diagnostic_snapshots(
+                before=round_start,
+                after=pre_aggregation,
+            )
+        )
+
+    else:
+        pre_aggregation = None
+
+    # 如果要求在聚合前停止
+    if stop_after_stage == "pre_aggregation":
+
+        return {
+            "training": training_stats,
+            "aggregation": None,
+            "diagnostics": diagnostics,
+            "completed": False,
+            "stopped_at": "pre_aggregation",
+        }
+
     # =====================================
-    # 5. 客户端参数聚合
+    # 4. 客户端参数聚合
     # =====================================
 
     aggregation_stats = aggregate_client_models(
@@ -121,7 +172,7 @@ def train_splitfed_round(
     )
 
     # =====================================
-    # 6. Post-Aggregation 诊断
+    # 5. Post-Aggregation
     # =====================================
 
     if record_diagnostics:
@@ -134,42 +185,23 @@ def train_splitfed_round(
             device=device,
         )
 
-        # 本地训练期间的整体变化
-        local_training_change = (
-            compare_diagnostic_snapshots(
-                before=round_start,
-                after=pre_aggregation,
-            )
-        )
+        diagnostics["post_aggregation"] = post_aggregation
 
-        # 客户端参数聚合造成的变化
-        aggregation_change = (
+        diagnostics["aggregation_change"] = (
             compare_diagnostic_snapshots(
                 before=pre_aggregation,
                 after=post_aggregation,
             )
         )
 
-        diagnostics = {
-            "round_start": round_start,
-
-            "pre_aggregation": pre_aggregation,
-
-            "post_aggregation": post_aggregation,
-
-            "local_training_change": local_training_change,
-
-            "aggregation_change": aggregation_change,
-        }
-
     # =====================================
-    # 7. 返回完整 Round 结果
+    # 6. 返回完整结果
     # =====================================
 
     return {
         "training": training_stats,
-
         "aggregation": aggregation_stats,
-
         "diagnostics": diagnostics,
+        "completed": True,
+        "stopped_at": "post_aggregation",
     }
