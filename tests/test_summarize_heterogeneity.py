@@ -1,0 +1,180 @@
+import csv
+import json
+
+import pytest
+
+from experiments.summarize_heterogeneity import (
+    matrix_off_diagonal_mean,
+    extract_phase_metrics,
+    aggregate_metrics,
+    summarize_study,
+)
+
+
+def make_phase_data():
+    return {
+        "representation": {
+            "mean_l2_distance": [
+                [0.0, 0.2],
+                [0.2, 0.0],
+            ],
+            "covariance_frobenius_distance": [
+                [0.0, 0.4],
+                [0.4, 0.0],
+            ],
+        },
+        "gradient": {
+            "gradient_norms": [2.0, 4.0],
+            "cosine_similarity": [
+                [1.0, 0.8],
+                [0.8, 1.0],
+            ],
+            "gradient_consistency_error": 0.01,
+        },
+    }
+
+
+def make_record(round_id=1):
+    phase_data = make_phase_data()
+
+    return {
+        "round": round_id,
+        "completed": True,
+        "training": {
+            "mean_loss": 0.5,
+        },
+        "diagnostics": {
+            "round_start": phase_data,
+            "pre_aggregation": phase_data,
+            "post_aggregation": phase_data,
+            "aggregation_change": {
+                "mean_shift": [0.1, 0.2],
+                "variance_shift": [0.2, 0.3],
+                "covariance_shift": [0.3, 0.4],
+                "gradient_shift": [0.01, 0.02],
+                "gradient_direction_similarity": [0.99, 0.98],
+                "gradient_norm_change": [-0.1, -0.2],
+                "gradient_cosine_change": [
+                    [0.0, -0.05],
+                    [-0.05, 0.0],
+                ],
+                "pairwise_mean_distance_change": [
+                    [0.0, 0.03],
+                    [0.03, 0.0],
+                ],
+                "pairwise_covariance_distance_change": [
+                    [0.0, 0.04],
+                    [0.04, 0.0],
+                ],
+            },
+        },
+    }
+
+
+def write_experiment(root, alpha, seed, record):
+    directory = root / f"alpha_{alpha}" / f"seed_{seed}"
+    directory.mkdir(parents=True)
+
+    file_path = directory / "diagnostics.jsonl"
+
+    with file_path.open("w", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def test_matrix_off_diagonal_mean():
+    matrix = [
+        [1.0, 0.8, 0.6],
+        [0.8, 1.0, 0.4],
+        [0.6, 0.4, 1.0],
+    ]
+
+    result = matrix_off_diagonal_mean(matrix)
+
+    assert result == pytest.approx(0.6)
+
+
+def test_extract_phase_metrics():
+    result = extract_phase_metrics(
+        make_phase_data(),
+        training_loss=0.5,
+    )
+
+    assert result["mean_distance"] == pytest.approx(0.2)
+    assert result["covariance_distance"] == pytest.approx(0.4)
+    assert result["gradient_cosine"] == pytest.approx(0.8)
+    assert result["gradient_norm"] == pytest.approx(3.0)
+    assert result["gradient_consistency_error"] == pytest.approx(0.01)
+    assert result["mean_loss"] == pytest.approx(0.5)
+
+
+def test_aggregate_metrics():
+    rows = []
+
+    for seed, value in [(123, 0.8), (456, 0.9), (789, 1.0)]:
+        rows.append({
+            "alpha": 0.5,
+            "seed": seed,
+            "round": 1,
+            "phase": "round_start",
+            "mean_distance": value,
+            "covariance_distance": 0.4,
+            "gradient_cosine": 0.9,
+            "gradient_norm": 1.0,
+            "gradient_consistency_error": 0.01,
+            "mean_loss": 0.5,
+        })
+
+    result = aggregate_metrics(rows)
+
+    assert len(result) == 1
+    assert result[0]["num_seeds"] == 3
+    assert result[0]["mean_distance_mean"] == pytest.approx(0.9)
+    assert result[0]["mean_distance_std"] == pytest.approx(0.1)
+
+
+def test_summarize_study_outputs(tmp_path):
+    for seed in [123, 456]:
+        write_experiment(
+            tmp_path,
+            alpha=0.0,
+            seed=seed,
+            record=make_record(),
+        )
+
+    summarize_study(tmp_path)
+
+    per_seed = tmp_path / "per_seed_metrics.csv"
+    aggregated = tmp_path / "aggregated_metrics.csv"
+    effects = tmp_path / "aggregation_effects.csv"
+
+    assert per_seed.exists()
+    assert aggregated.exists()
+    assert effects.exists()
+
+    with per_seed.open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    assert len(rows) == 6
+
+    with aggregated.open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    assert len(rows) == 3
+    assert all(int(row["num_seeds"]) == 2 for row in rows)
+
+    with effects.open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    assert len(rows) == 2
+
+
+def test_summarize_study_missing_directory(tmp_path):
+    missing = tmp_path / "missing"
+
+    with pytest.raises(FileNotFoundError):
+        summarize_study(missing)
+
+
+def test_summarize_study_no_diagnostics(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        summarize_study(tmp_path)
