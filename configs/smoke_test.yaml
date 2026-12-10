@@ -1,0 +1,154 @@
+# ==========================================
+# Experiment Configuration
+# ==========================================
+
+experiment:
+  name: splitfedlora_cpu_debug
+  seed: 42
+
+
+# ==========================================
+# Runtime Configuration
+# ==========================================
+
+runtime:
+  device: cpu
+
+  # 是否允许 CUDA 不可用时自动回退到 CPU
+  # Debug 阶段明确使用 CPU，因此关闭
+  allow_fallback: false
+
+  # 是否开启混合精度
+  mixed_precision: false
+
+  # 可选: fp16 / bf16
+  precision: fp16
+
+  # 阶段性停止条件
+  stop:
+    after_round: 3
+    after_phase: post_aggregation
+
+
+# ==========================================
+# Data Configuration
+# ==========================================
+
+data:
+  # 客户端数量
+  num_clients: 2
+
+  # 每个客户端的训练样本数量
+  train_samples_per_client: 64
+
+  # 每个客户端固定诊断样本数量
+  probe_samples_per_client: 32
+
+  # 输入特征维度
+  input_dim: 16
+
+  # 序列长度
+  sequence_length: 8
+
+  # 分类类别数量
+  num_classes: 3
+
+  # 客户端特征分布异构程度 [0, 1]
+  heterogeneity: 0.5
+
+  # 数据生成噪声标准差
+  noise_std: 0.15
+
+  # 客户端特征偏移的基础尺度
+  shift_scale: 1.0
+
+
+# ==========================================
+# Model Configuration
+# ==========================================
+
+model:
+  input_dim: 16
+  hidden_dim: 16
+
+  num_heads: 2
+
+  # 客户端和服务器 Transformer Block 总数
+  num_layers: 2
+
+  # 切分位置
+  split_layer: 1
+
+  dropout: 0.0
+
+
+# ==========================================
+# LoRA Configuration
+# ==========================================
+
+lora:
+  rank: 2
+  alpha: 4
+  dropout: 0.0
+
+
+# ==========================================
+# Training Configuration
+# ==========================================
+
+training:
+  rounds: 3
+
+  local_epochs: 1
+  batch_size: 4
+
+  optimizer: adamw
+
+  learning_rate: 0.001
+  weight_decay: 0.01
+
+  betas: [0.9, 0.999]
+
+  gradient_clip_norm: 1.0
+
+
+# ==========================================
+# Aggregation Configuration
+# ==========================================
+
+aggregation:
+  method: fedavg
+
+  # 每隔多少轮进行一次客户端 LoRA 聚合
+  interval: 3
+
+
+# ==========================================
+# Diagnostics Configuration
+# ==========================================
+
+diagnostics:
+  enabled: true
+
+  representation: true
+  gradient: true
+  optimizer_state: true
+  adaptation: true
+
+  # 每轮都进行诊断记录
+  every_n_rounds: 1
+
+  # 固定 Probe Dataset 的最大采样数量
+  max_probe_samples_per_client: 32
+
+
+# ==========================================
+# Output Configuration
+# ==========================================
+
+output:
+  root: outputs
+
+  save_checkpoints: true
+
+  checkpoint_every_rounds: 1
