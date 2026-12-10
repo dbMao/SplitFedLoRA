@@ -69,6 +69,8 @@ def split_learning_step(
         "hidden_states": hidden_states.detach(),
         "cut_gradient": cut_gradient,
     }
+
+
 def split_learning_step_concatenated(
     clients,
     batches,
@@ -250,12 +252,22 @@ def split_learning_step_concatenated(
     # 8. 客户端分别反向传播
     # =====================================
 
-    for hidden_states, cut_gradient in zip(
+   # 所有参与客户端的总样本数
+    total_batch_size = sum(batch_sizes)
+
+    for hidden_states, cut_gradient, batch_size in zip(
         hidden_states_list,
         cut_gradients,
+        batch_sizes,
     ):
 
-        hidden_states.backward(cut_gradient)
+        # 将全局平均损失对应的梯度
+        # 转换为该客户端本地平均损失对应的梯度
+        scale = total_batch_size / batch_size
+
+        client_gradient = cut_gradient * scale
+
+        hidden_states.backward(client_gradient)
 
     # =====================================
     # 9. 更新客户端和共享服务器
