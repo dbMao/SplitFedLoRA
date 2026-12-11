@@ -1,573 +1,669 @@
+import argparse
+import csv
+from collections import defaultdict
 from pathlib import Path
+from statistics import mean, stdev
 
-import pandas as pd
+import matplotlib
+
+matplotlib.use("Agg")
+
 import matplotlib.pyplot as plt
 
 
-# =========================================
-# 1. 路径配置
-# =========================================
+# ============================================================
+# Configuration
+# ============================================================
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-DATA_DIR = (
-    PROJECT_ROOT
-    / "outputs"
-    / "heterogeneity_pilot"
-)
-
-OUTPUT_DIR = DATA_DIR / "plots"
-
-HETEROGENEITY_LEVELS = [
-    0.0, 0.2, 0.4, 0.6, 0.8, 1.0
+PHASES = [
+    "round_start",
+    "pre_aggregation",
+    "post_aggregation",
 ]
 
+PHASE_LABELS = {
+    "round_start": "Round Start",
+    "pre_aggregation": "Pre-Aggregation",
+    "post_aggregation": "Post-Aggregation",
+}
 
-# =========================================
-# 2. CSV 加载
-# =========================================
+FINAL_PHASE = "post_aggregation"
 
-def load_csv(filename):
 
-    path = DATA_DIR / filename
+# ============================================================
+# CSV Utilities
+# ============================================================
+
+def read_csv(path):
+    path = Path(path)
 
     if not path.exists():
         raise FileNotFoundError(
-            f"CSV file not found: {path}"
+            f"Required CSV file not found: {path}"
         )
 
-    df = pd.read_csv(path)
+    with path.open(
+        "r",
+        newline="",
+        encoding="utf-8-sig",
+    ) as f:
+        rows = list(csv.DictReader(f))
 
-    if df.empty:
+    if not rows:
         raise ValueError(
             f"CSV file is empty: {path}"
         )
 
-    print(
-        f"Loaded {filename}: {len(df)} rows"
-    )
-
-    return df
+    return rows
 
 
-# =========================================
-# 3. 检查必要字段
-# =========================================
+def to_float(value):
+    result = float(value)
 
-def check_columns(df, required_columns, filename):
-
-    missing = [
-        column
-        for column in required_columns
-        if column not in df.columns
-    ]
-
-    if missing:
+    if not (
+        result == result
+        and abs(result) != float("inf")
+    ):
         raise ValueError(
-            f"{filename} is missing columns: {missing}"
+            f"Invalid numeric value: {value}"
         )
 
+    return result
 
-# =========================================
-# 4. 创建图表保存函数
-# =========================================
 
-def save_figure(fig, filename):
+def group_by(rows, keys):
+    grouped = defaultdict(list)
 
-    path = OUTPUT_DIR / filename
+    for row in rows:
+        key = tuple(row[k] for k in keys)
+        grouped[key].append(row)
 
-    fig.tight_layout()
+    return grouped
+
+
+def mean_std(values):
+    values = [float(v) for v in values]
+
+    return (
+        mean(values),
+        stdev(values) if len(values) > 1 else 0.0,
+    )
+
+
+def save_figure(fig, output_dir, filename):
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    png_path = output_dir / f"{filename}.png"
+    pdf_path = output_dir / f"{filename}.pdf"
 
     fig.savefig(
-        path,
-        dpi=200,
+        png_path,
+        dpi=300,
+        bbox_inches="tight",
+    )
+
+    fig.savefig(
+        pdf_path,
         bbox_inches="tight",
     )
 
     plt.close(fig)
 
-    print(f"Saved: {path.name}")
 
-
-# =========================================
-# 5. 汇总数据预处理
-# =========================================
-
-def aggregate_summary(df):
-
-    # 如果以后增加多个随机种子，
-    # 自动对相同异构强度的数值进行平均。
-    df = (
-        df.groupby("heterogeneity", as_index=False)
-        .mean(numeric_only=True)
-    )
-
-    return df.sort_values("heterogeneity")
-
-
-# =========================================
-# 6. 绘制三个阶段的指标变化
-# =========================================
-
-def plot_phase_comparison(
-    df,
-    metric,
-    title,
-    ylabel,
-    filename,
-):
-
-    fig, ax = plt.subplots(figsize=(8, 5))
-
-    phases = {
-        "round_start": "Round Start",
-        "pre_aggregation": "Pre-Aggregation",
-        "post_aggregation": "Post-Aggregation",
+def validate_aggregated_rows(rows, metrics):
+    required = {
+        "alpha",
+        "round",
+        "phase",
+        "num_seeds",
     }
 
-    for phase, label in phases.items():
+    for metric in metrics:
+        required.add(f"{metric}_mean")
+        required.add(f"{metric}_std")
 
-        column = f"{phase}_{metric}"
+    for row in rows:
+        missing = required - row.keys()
 
-        if column not in df.columns:
+        if missing:
             raise ValueError(
-                f"Missing column: {column}"
+                f"Missing columns: {sorted(missing)}"
             )
 
-        ax.plot(
-            df["heterogeneity"],
-            df[column],
-            marker="o",
-            label=label,
-        )
+        if int(row["num_seeds"]) < 1:
+            raise ValueError(
+                "num_seeds must be positive"
+            )
 
-    ax.set_xlabel("Heterogeneity strength (α)")
+        for metric in metrics:
+            value = to_float(row[f"{metric}_mean"])
+            std = to_float(row[f"{metric}_std"])
 
-    ax.set_ylabel(ylabel)
-
-    ax.set_title(title)
-
-    ax.legend()
-
-    ax.grid(True, alpha=0.3)
-
-    save_figure(fig, filename)
+            if std < 0:
+                raise ValueError(
+                    f"Negative standard deviation: {metric}"
+                )
 
 
-# =========================================
-# 7. 绘制聚合影响
-# =========================================
+# ============================================================
+# Plot 1-4: Metric vs Heterogeneity
+# ============================================================
 
-def plot_aggregation_effect(
-    df,
+def plot_metric_vs_alpha(
+    rows,
     metric,
     title,
     ylabel,
+    output_dir,
     filename,
 ):
+    selected = [
+        row for row in rows
+        if row["phase"] == FINAL_PHASE
+    ]
+
+    if not selected:
+        raise ValueError(
+            f"No {FINAL_PHASE} records found"
+        )
+
+    final_round = max(
+        int(row["round"]) for row in selected
+    )
+
+    selected = [
+        row for row in selected
+        if int(row["round"]) == final_round
+    ]
+
+    selected.sort(
+        key=lambda row: float(row["alpha"])
+    )
+
+    alphas = [
+        float(row["alpha"]) for row in selected
+    ]
+
+    values = [
+        to_float(row[f"{metric}_mean"])
+        for row in selected
+    ]
+
+    errors = [
+        to_float(row[f"{metric}_std"])
+        for row in selected
+    ]
 
     fig, ax = plt.subplots(figsize=(8, 5))
 
-    column = f"aggregation_{metric}"
-
-    ax.plot(
-        df["heterogeneity"],
-        df[column],
+    ax.errorbar(
+        alphas,
+        values,
+        yerr=errors,
         marker="o",
+        markersize=6,
+        capsize=4,
+        linewidth=2,
     )
 
-    # 零变化参考线
-    ax.axhline(
-        y=0,
-        linestyle="--",
-    )
-
-    ax.set_xlabel("Heterogeneity strength (α)")
-
+    ax.set_xlabel("Heterogeneity Level (α)")
     ax.set_ylabel(ylabel)
-
-    ax.set_title(title)
+    ax.set_title(
+        f"{title} (Round {final_round})"
+    )
 
     ax.grid(True, alpha=0.3)
 
-    save_figure(fig, filename)
+    save_figure(
+        fig,
+        output_dir,
+        filename,
+    )
 
 
-# =========================================
-# 8. 绘制训练过程中的逐轮变化
-# =========================================
+# ============================================================
+# Plot 5-6: Metric vs Training Round
+# ============================================================
 
-def plot_round_trends(
-    df,
+def plot_metric_vs_round(
+    rows,
     metric,
     title,
     ylabel,
+    output_dir,
     filename,
-    phase=None,
+    alpha,
 ):
+    selected = [
+        row for row in rows
+        if float(row["alpha"]) == float(alpha)
+    ]
 
-    if phase is not None:
-
-        df = df[
-            df["phase"] == phase
-        ].copy()
-
-    if df.empty:
+    if not selected:
         raise ValueError(
-            f"No data available for phase={phase}"
+            f"No records found for alpha={alpha}"
         )
 
     fig, ax = plt.subplots(figsize=(9, 5))
 
-    for alpha, group in df.groupby("heterogeneity"):
+    for phase in PHASES:
 
-        group = group.sort_values("round")
+        phase_rows = [
+            row for row in selected
+            if row["phase"] == phase
+        ]
+
+        phase_rows.sort(
+            key=lambda row: int(row["round"])
+        )
+
+        if not phase_rows:
+            continue
+
+        rounds = [
+            int(row["round"])
+            for row in phase_rows
+        ]
+
+        values = [
+            to_float(row[f"{metric}_mean"])
+            for row in phase_rows
+        ]
+
+        errors = [
+            to_float(row[f"{metric}_std"])
+            for row in phase_rows
+        ]
 
         ax.plot(
-            group["round"],
-            group[metric],
+            rounds,
+            values,
             marker="o",
-            label=f"α={alpha:.1f}",
+            markersize=3,
+            linewidth=1.8,
+            label=PHASE_LABELS[phase],
         )
 
-    ax.set_xlabel("Federated round")
+        lower = [
+            value - error
+            for value, error in zip(values, errors)
+        ]
 
+        upper = [
+            value + error
+            for value, error in zip(values, errors)
+        ]
+
+        ax.fill_between(
+            rounds,
+            lower,
+            upper,
+            alpha=0.15,
+        )
+
+    ax.set_xlabel("Training Round")
     ax.set_ylabel(ylabel)
 
-    ax.set_title(title)
-
-    ax.legend(
-        title="Heterogeneity"
-    )
-
-    ax.grid(True, alpha=0.3)
-
-    save_figure(fig, filename)
-
-
-# =========================================
-# 9. 绘制表示距离和梯度相似度的关系
-# =========================================
-
-def plot_representation_gradient_relation(df):
-
-    # 只看聚合前数据
-    pre_df = df[
-        df["phase"] == "pre_aggregation"
-    ].copy()
-
-    if pre_df.empty:
-        raise ValueError(
-            "No pre_aggregation records found."
-        )
-
-    fig, ax = plt.subplots(figsize=(8, 6))
-
-    for alpha, group in pre_df.groupby("heterogeneity"):
-
-        ax.scatter(
-            group["mean_distance"],
-            group["gradient_cosine_similarity"],
-            label=f"α={alpha:.1f}",
-        )
-
-    ax.set_xlabel(
-        "Intermediate representation mean distance"
-    )
-
-    ax.set_ylabel(
-        "Server LoRA gradient cosine similarity"
-    )
-
     ax.set_title(
-        "Representation Difference vs Gradient Alignment"
+        f"{title} (α={alpha})"
     )
 
-    ax.legend(
-        title="Heterogeneity"
-    )
-
+    ax.legend()
     ax.grid(True, alpha=0.3)
 
     save_figure(
         fig,
-        "07_representation_gradient_relation.png",
+        output_dir,
+        filename,
     )
 
 
-# =========================================
-# 10. 绘制最终 Loss
-# =========================================
+# ============================================================
+# Plot 7: Aggregation Effects
+# ============================================================
 
-def plot_final_loss(df):
+def aggregate_effects_by_seed(rows):
+    """
+    Step 1:
+        Average each metric over rounds within each seed.
 
-    summary = (
-        df.groupby("heterogeneity", as_index=False)
-        ["final_mean_loss"]
-        .mean()
-        .sort_values("heterogeneity")
+    Step 2:
+        Calculate mean/std across seeds.
+    """
+
+    seed_groups = group_by(
+        rows,
+        ["alpha", "seed"],
     )
+
+    metrics = [
+        "mean_shift",
+        "covariance_shift",
+        "gradient_shift",
+        "gradient_direction_similarity",
+        "gradient_cosine_change",
+        "pairwise_mean_distance_change",
+        "pairwise_covariance_distance_change",
+    ]
+
+    per_seed = []
+
+    for (alpha, seed), group in seed_groups.items():
+
+        result = {
+            "alpha": float(alpha),
+            "seed": int(seed),
+        }
+
+        for metric in metrics:
+            result[metric] = mean([
+                to_float(row[metric])
+                for row in group
+            ])
+
+        per_seed.append(result)
+
+    alpha_groups = group_by(
+        per_seed,
+        ["alpha"],
+    )
+
+    summary = []
+
+    for (alpha,), group in sorted(
+        alpha_groups.items(),
+        key=lambda item: float(item[0][0]),
+    ):
+
+        result = {
+            "alpha": float(alpha),
+            "num_seeds": len(group),
+        }
+
+        for metric in metrics:
+
+            avg, std = mean_std([
+                row[metric] for row in group
+            ])
+
+            result[f"{metric}_mean"] = avg
+            result[f"{metric}_std"] = std
+
+        summary.append(result)
+
+    return summary
+
+
+def plot_aggregation_effects(
+    rows,
+    output_dir,
+):
+    summary = aggregate_effects_by_seed(rows)
+
+    metrics = [
+        (
+            "pairwise_mean_distance_change",
+            "Change in Mean Distance",
+            "07a_aggregation_mean_distance",
+        ),
+        (
+            "pairwise_covariance_distance_change",
+            "Change in Covariance Distance",
+            "07b_aggregation_covariance_distance",
+        ),
+        (
+            "gradient_cosine_change",
+            "Change in Gradient Cosine",
+            "07c_aggregation_gradient_cosine",
+        ),
+    ]
+
+    for metric, ylabel, filename in metrics:
+
+        alphas = [
+            row["alpha"] for row in summary
+        ]
+
+        values = [
+            row[f"{metric}_mean"]
+            for row in summary
+        ]
+
+        errors = [
+            row[f"{metric}_std"]
+            for row in summary
+        ]
+
+        fig, ax = plt.subplots(figsize=(8, 5))
+
+        ax.errorbar(
+            alphas,
+            values,
+            yerr=errors,
+            marker="o",
+            capsize=4,
+            linewidth=2,
+        )
+
+        ax.axhline(
+            0,
+            linestyle="--",
+            linewidth=1,
+        )
+
+        ax.set_xlabel("Heterogeneity Level (α)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(ylabel + " after FedAvg")
+
+        ax.grid(True, alpha=0.3)
+
+        save_figure(
+            fig,
+            output_dir,
+            filename,
+        )
+
+
+# ============================================================
+# Plot 8: Training Loss
+# ============================================================
+
+def plot_training_loss(
+    rows,
+    output_dir,
+):
+    final_round = max(
+        int(row["round"])
+        for row in rows
+    )
+
+    selected = [
+        row for row in rows
+        if int(row["round"]) == final_round
+    ]
+
+    selected.sort(
+        key=lambda row: float(row["alpha"])
+    )
+
+    alphas = [
+        float(row["alpha"])
+        for row in selected
+    ]
+
+    values = [
+        to_float(row["mean_loss_mean"])
+        for row in selected
+    ]
+
+    errors = [
+        to_float(row["mean_loss_std"])
+        for row in selected
+    ]
 
     fig, ax = plt.subplots(figsize=(8, 5))
 
-    ax.plot(
-        summary["heterogeneity"],
-        summary["final_mean_loss"],
+    ax.errorbar(
+        alphas,
+        values,
+        yerr=errors,
         marker="o",
+        capsize=4,
+        linewidth=2,
     )
 
-    ax.set_xlabel("Heterogeneity strength (α)")
-
-    ax.set_ylabel("Final training mean loss")
-
+    ax.set_xlabel("Heterogeneity Level (α)")
+    ax.set_ylabel("Training Loss")
     ax.set_title(
-        "Training Loss vs Heterogeneity"
+        f"Training Loss vs Heterogeneity (Round {final_round})"
     )
 
     ax.grid(True, alpha=0.3)
 
     save_figure(
         fig,
-        "10_training_loss_vs_heterogeneity.png",
+        output_dir,
+        "08_training_loss_vs_alpha",
     )
 
 
-# =========================================
-# 11. 主程序
-# =========================================
+# ============================================================
+# Main Visualization Pipeline
+# ============================================================
+
+def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
+
+    input_root = Path(input_root)
+
+    plots_dir = input_root / "plots"
+
+    aggregated = read_csv(
+        input_root / "aggregated_metrics.csv"
+    )
+
+    effects = read_csv(
+        input_root / "aggregation_effects.csv"
+    )
+
+    training = read_csv(
+        input_root / "aggregated_training_metrics.csv"
+    )
+
+    validate_aggregated_rows(
+        aggregated,
+        [
+            "mean_distance",
+            "covariance_distance",
+            "gradient_cosine",
+            "gradient_norm",
+            "gradient_consistency_error",
+        ],
+    )
+
+    # Plot 1-4
+    plot_specs = [
+        (
+            "mean_distance",
+            "Mean Representation Distance vs Heterogeneity",
+            "Mean Distance",
+            "01_mean_distance_vs_alpha",
+        ),
+        (
+            "covariance_distance",
+            "Covariance Distance vs Heterogeneity",
+            "Covariance Distance",
+            "02_covariance_distance_vs_alpha",
+        ),
+        (
+            "gradient_cosine",
+            "Gradient Direction Consistency vs Heterogeneity",
+            "Gradient Cosine Similarity",
+            "03_gradient_cosine_vs_alpha",
+        ),
+        (
+            "gradient_norm",
+            "Gradient Norm vs Heterogeneity",
+            "Gradient Norm",
+            "04_gradient_norm_vs_alpha",
+        ),
+    ]
+
+    for metric, title, ylabel, filename in plot_specs:
+
+        plot_metric_vs_alpha(
+            aggregated,
+            metric,
+            title,
+            ylabel,
+            plots_dir,
+            filename,
+        )
+
+    # Plot 5-6
+    plot_metric_vs_round(
+        aggregated,
+        "gradient_cosine",
+        "Gradient Cosine Similarity over Training",
+        "Gradient Cosine Similarity",
+        plots_dir,
+        "05_gradient_cosine_vs_round",
+        alpha_for_timeseries,
+    )
+
+    plot_metric_vs_round(
+        aggregated,
+        "mean_distance",
+        "Representation Distance over Training",
+        "Mean Distance",
+        plots_dir,
+        "06_mean_distance_vs_round",
+        alpha_for_timeseries,
+    )
+
+    # Plot 7: three aggregation effect subplots as separate figures
+    plot_aggregation_effects(
+        effects,
+        plots_dir,
+    )
+
+    # Plot 8
+    plot_training_loss(
+        training,
+        plots_dir,
+    )
+
+    print("=" * 55)
+    print("Heterogeneity visualization completed.")
+    print(f"Input directory: {input_root}")
+    print(f"Output directory: {plots_dir}")
+    print("Generated figures: 10")
+    print("Formats: PNG and PDF")
+    print("=" * 55)
+
 
 def main():
 
-    print("\nLoading experiment CSV files...\n")
+    parser = argparse.ArgumentParser()
 
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
+    parser.add_argument(
+        "--input",
+        type=str,
+        default="outputs/heterogeneity_study",
     )
 
-    # -------------------------------------
-    # 加载四份 CSV
-    # -------------------------------------
-
-    summary = load_csv(
-        "diagnostic_summary.csv"
+    parser.add_argument(
+        "--timeseries-alpha",
+        type=float,
+        default=0.6,
     )
 
-    timeseries = load_csv(
-        "diagnostic_timeseries.csv"
+    args = parser.parse_args()
+
+    visualize_heterogeneity(
+        args.input,
+        alpha_for_timeseries=args.timeseries_alpha,
     )
-
-    aggregation = load_csv(
-        "aggregation_effects.csv"
-    )
-
-    loss_summary = load_csv(
-        "pilot_summary.csv"
-    )
-
-    # -------------------------------------
-    # 检查字段
-    # -------------------------------------
-
-    check_columns(
-        summary,
-        [
-            "heterogeneity",
-
-            "round_start_mean_distance",
-            "pre_aggregation_mean_distance",
-            "post_aggregation_mean_distance",
-
-            "round_start_covariance_distance",
-            "pre_aggregation_covariance_distance",
-            "post_aggregation_covariance_distance",
-
-            "round_start_gradient_cosine_similarity",
-            "pre_aggregation_gradient_cosine_similarity",
-            "post_aggregation_gradient_cosine_similarity",
-
-            "aggregation_mean_distance_change",
-            "aggregation_covariance_distance_change",
-            "aggregation_gradient_cosine_change",
-        ],
-        "diagnostic_summary.csv",
-    )
-
-    check_columns(
-        timeseries,
-        [
-            "heterogeneity",
-            "round",
-            "phase",
-            "mean_distance",
-            "gradient_cosine_similarity",
-        ],
-        "diagnostic_timeseries.csv",
-    )
-
-    check_columns(
-        aggregation,
-        [
-            "heterogeneity",
-            "round",
-            "mean_distance_change",
-            "gradient_cosine_change",
-        ],
-        "aggregation_effects.csv",
-    )
-
-    check_columns(
-        loss_summary,
-        [
-            "heterogeneity",
-            "final_mean_loss",
-        ],
-        "pilot_summary.csv",
-    )
-
-    summary = aggregate_summary(summary)
-
-    # =====================================
-    # 图 1：中间表示均值距离
-    # =====================================
-
-    print("\nGenerating summary charts...")
-
-    plot_phase_comparison(
-        df=summary,
-        metric="mean_distance",
-        title="Representation Mean Distance vs Heterogeneity",
-        ylabel="Mean distance (L2)",
-        filename="01_mean_distance_vs_heterogeneity.png",
-    )
-
-    # =====================================
-    # 图 2：协方差距离
-    # =====================================
-
-    plot_phase_comparison(
-        df=summary,
-        metric="covariance_distance",
-        title="Representation Covariance Distance vs Heterogeneity",
-        ylabel="Covariance distance (Frobenius)",
-        filename="02_covariance_distance_vs_heterogeneity.png",
-    )
-
-    # =====================================
-    # 图 3：梯度方向一致性
-    # =====================================
-
-    plot_phase_comparison(
-        df=summary,
-        metric="gradient_cosine_similarity",
-        title="Gradient Alignment vs Heterogeneity",
-        ylabel="Gradient cosine similarity",
-        filename="03_gradient_cosine_vs_heterogeneity.png",
-    )
-
-    # =====================================
-    # 图 4：聚合造成的均值距离变化
-    # =====================================
-
-    plot_aggregation_effect(
-        df=summary,
-        metric="mean_distance_change",
-        title="Aggregation Effect on Representation Mean Distance",
-        ylabel="Change in mean distance",
-        filename="04_aggregation_mean_distance_change.png",
-    )
-
-    # =====================================
-    # 图 5：聚合造成的协方差距离变化
-    # =====================================
-
-    plot_aggregation_effect(
-        df=summary,
-        metric="covariance_distance_change",
-        title="Aggregation Effect on Covariance Distance",
-        ylabel="Change in covariance distance",
-        filename="05_aggregation_covariance_distance_change.png",
-    )
-
-    # =====================================
-    # 图 6：聚合造成的梯度变化
-    # =====================================
-
-    plot_aggregation_effect(
-        df=summary,
-        metric="gradient_cosine_change",
-        title="Aggregation Effect on Gradient Alignment",
-        ylabel="Change in gradient cosine similarity",
-        filename="06_aggregation_gradient_cosine_change.png",
-    )
-
-    # =====================================
-    # 图 7：表示差异与梯度一致性的关系
-    # =====================================
-
-    print("\nGenerating relationship chart...")
-
-    plot_representation_gradient_relation(
-        timeseries
-    )
-
-    # =====================================
-    # 图 8：逐轮均值距离
-    # =====================================
-
-    print("\nGenerating round trend charts...")
-
-    plot_round_trends(
-        df=timeseries,
-        metric="mean_distance",
-        title="Representation Mean Distance Across Rounds",
-        ylabel="Mean distance (L2)",
-        filename="08_mean_distance_across_rounds.png",
-        phase="pre_aggregation",
-    )
-
-    # =====================================
-    # 图 9：逐轮梯度余弦相似度
-    # =====================================
-
-    plot_round_trends(
-        df=timeseries,
-        metric="gradient_cosine_similarity",
-        title="Gradient Alignment Across Rounds",
-        ylabel="Gradient cosine similarity",
-        filename="09_gradient_cosine_across_rounds.png",
-        phase="pre_aggregation",
-    )
-
-    # =====================================
-    # 图 10：逐轮聚合影响
-    # =====================================
-
-    plot_round_trends(
-        df=aggregation,
-        metric="gradient_cosine_change",
-        title="Aggregation Effect on Gradient Alignment Across Rounds",
-        ylabel="Change in gradient cosine similarity",
-        filename="10_aggregation_gradient_change_across_rounds.png",
-    )
-
-    # =====================================
-    # 图 11：最终 Loss
-    # =====================================
-
-    plot_final_loss(loss_summary)
-
-    # =====================================
-    # 完成
-    # =====================================
-
-    print("\n" + "=" * 55)
-
-    print("All visualizations completed.")
-
-    print(f"Output directory: {OUTPUT_DIR}")
-
-    print("=" * 55)
 
 
 if __name__ == "__main__":

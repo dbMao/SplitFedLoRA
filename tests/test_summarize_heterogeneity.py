@@ -94,17 +94,13 @@ def test_matrix_off_diagonal_mean():
 
 
 def test_extract_phase_metrics():
-    result = extract_phase_metrics(
-        make_phase_data(),
-        training_loss=0.5,
-    )
+    result = extract_phase_metrics(make_phase_data())
 
     assert result["mean_distance"] == pytest.approx(0.2)
     assert result["covariance_distance"] == pytest.approx(0.4)
     assert result["gradient_cosine"] == pytest.approx(0.8)
     assert result["gradient_norm"] == pytest.approx(3.0)
     assert result["gradient_consistency_error"] == pytest.approx(0.01)
-    assert result["mean_loss"] == pytest.approx(0.5)
 
 
 def test_aggregate_metrics():
@@ -121,7 +117,6 @@ def test_aggregate_metrics():
             "gradient_cosine": 0.9,
             "gradient_norm": 1.0,
             "gradient_consistency_error": 0.01,
-            "mean_loss": 0.5,
         })
 
     result = aggregate_metrics(rows)
@@ -146,11 +141,15 @@ def test_summarize_study_outputs(tmp_path):
     per_seed = tmp_path / "per_seed_metrics.csv"
     aggregated = tmp_path / "aggregated_metrics.csv"
     effects = tmp_path / "aggregation_effects.csv"
-
+    per_seed_training_metrics=tmp_path / "per_seed_training_metrics.csv"
+    aggregated_training_metrics=tmp_path / "aggregated_training_metrics.csv"
+   
     assert per_seed.exists()
     assert aggregated.exists()
     assert effects.exists()
-
+    assert per_seed_training_metrics.exists()
+    assert aggregated_training_metrics.exists()
+     
     with per_seed.open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
 
@@ -166,7 +165,21 @@ def test_summarize_study_outputs(tmp_path):
         rows = list(csv.DictReader(f))
 
     assert len(rows) == 2
+    with (
+        tmp_path / "per_seed_training_metrics.csv"
+    ).open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
 
+    assert len(rows) == 2
+
+    with (
+        tmp_path / "aggregated_training_metrics.csv"
+    ).open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    assert len(rows) == 1
+    assert int(rows[0]["num_seeds"]) == 2
+    assert float(rows[0]["mean_loss_mean"]) == pytest.approx(0.5)
 
 def test_summarize_study_missing_directory(tmp_path):
     missing = tmp_path / "missing"
@@ -178,3 +191,4 @@ def test_summarize_study_missing_directory(tmp_path):
 def test_summarize_study_no_diagnostics(tmp_path):
     with pytest.raises(FileNotFoundError):
         summarize_study(tmp_path)
+

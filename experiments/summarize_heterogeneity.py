@@ -20,7 +20,6 @@ METRICS = [
     "gradient_cosine",
     "gradient_norm",
     "gradient_consistency_error",
-    "mean_loss",
 ]
 
 
@@ -36,7 +35,7 @@ def matrix_off_diagonal_mean(matrix):
     return mean(values) if values else 0.0
 
 
-def extract_phase_metrics(phase_data, training_loss):
+def extract_phase_metrics(phase_data):
     """从一个诊断阶段提取标量指标。"""
 
     representation = phase_data["representation"]
@@ -58,9 +57,7 @@ def extract_phase_metrics(phase_data, training_loss):
         "gradient_consistency_error": float(
             gradient["gradient_consistency_error"]
         ),
-        "mean_loss": float(training_loss),
     }
-
 
 def extract_change_metrics(change_data):
     """提取本地训练或聚合造成的变化。"""
@@ -139,6 +136,41 @@ def aggregate_metrics(rows):
     return results
 
 
+def aggregate_training_metrics(rows):
+    """按照 alpha、round 对不同 seed 的训练损失进行统计。"""
+
+    grouped = defaultdict(list)
+
+    for row in rows:
+        key = (
+            row["alpha"],
+            row["round"],
+        )
+        grouped[key].append(row)
+
+    results = []
+
+    for key, group in sorted(grouped.items()):
+        alpha, round_id = key
+
+        values = [
+            float(row["mean_loss"])
+            for row in group
+        ]
+
+        results.append({
+            "alpha": alpha,
+            "round": round_id,
+            "num_seeds": len(values),
+            "mean_loss_mean": mean(values),
+            "mean_loss_std": (
+                stdev(values) if len(values) > 1 else 0.0
+            ),
+        })
+
+    return results
+
+
 def summarize_study(input_root):
     input_root = Path(input_root)
 
@@ -146,9 +178,9 @@ def summarize_study(input_root):
         raise FileNotFoundError(
             f"实验目录不存在：{input_root}"
         )
-
     per_seed_rows = []
     aggregation_rows = []
+    training_rows = []
 
     diagnostic_files = sorted(
         input_root.glob("alpha_*/seed_*/diagnostics.jsonl")
@@ -196,13 +228,17 @@ def summarize_study(input_root):
                 round_id = int(record["round"])
                 diagnostics = record["diagnostics"]
                 training_loss = record["training"]["mean_loss"]
-
+                training_rows.append({
+                    "alpha": alpha,
+                    "seed": seed,
+                    "round": round_id,
+                    "mean_loss": float(training_loss),
+                })
                 # 三个阶段的诊断指标
                 for phase in PHASES:
 
                     metrics = extract_phase_metrics(
-                        diagnostics[phase],
-                        training_loss,
+                        diagnostics[phase]
                     )
 
                     row = {
@@ -230,6 +266,9 @@ def summarize_study(input_root):
     # 跨种子统计
     aggregated_rows = aggregate_metrics(per_seed_rows)
 
+    aggregated_training_rows = aggregate_training_metrics(
+        training_rows
+    )
     # 保存文件
     write_csv(
         input_root / "per_seed_metrics.csv",
@@ -277,7 +316,28 @@ def summarize_study(input_root):
             "pairwise_covariance_distance_change",
         ],
     )
+    write_csv(
+        input_root / "per_seed_training_metrics.csv",
+        training_rows,
+        [
+            "alpha",
+            "seed",
+            "round",
+            "mean_loss",
+        ],
+    )
 
+    write_csv(
+        input_root / "aggregated_training_metrics.csv",
+        aggregated_training_rows,
+        [
+            "alpha",
+            "round",
+            "num_seeds",
+            "mean_loss_mean",
+            "mean_loss_std",
+        ],
+    )
     print("=" * 55)
     print("Heterogeneity study summarization completed.")
     print(f"Experiments found: {len(diagnostic_files)}")
