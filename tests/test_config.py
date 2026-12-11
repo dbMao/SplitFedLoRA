@@ -49,7 +49,9 @@ def test_cpu_debug_config():
 
     assert config["model"]["hidden_dim"] == 16
 
-    assert config["aggregation"]["interval"] == 3
+    assert config["training"]["optimizer"] == "sgd"
+
+    assert config["aggregation"]["interval"] == 1
 
     assert config["runtime"]["stop"]["after_round"] == 3
 
@@ -91,7 +93,8 @@ def test_invalid_aggregation_stop():
 
     config = deepcopy(config)
 
-    # 第2轮不会发生聚合
+    # 第2轮不会发生聚合（间隔为 3）
+    config["aggregation"]["interval"] = 3
     config["runtime"]["stop"]["after_round"] = 2
 
     with pytest.raises(ConfigError):

@@ -5,6 +5,7 @@ import torch
 from utils.config import load_config
 
 from experiments.core import run_single_experiment
+from experiments.core.single_run import build_optimizer
 
 
 def test_single_experiment(tmp_path):
@@ -108,3 +109,35 @@ def test_single_experiment(tmp_path):
             output_dir=output_dir,
             num_rounds=1,
         )
+
+
+def test_optimizer_is_built_from_config():
+
+    project_root = Path(__file__).resolve().parents[1]
+
+    config = load_config(
+        project_root / "configs" / "cpu_debug.yaml"
+    )
+
+    training = config["training"]
+
+    parameter = torch.nn.Parameter(
+        torch.zeros(2)
+    )
+
+    optimizer = build_optimizer(
+        [parameter],
+        optimizer_name=training["optimizer"],
+        learning_rate=training["learning_rate"],
+        weight_decay=training["weight_decay"],
+        betas=training.get("betas"),
+    )
+
+    assert isinstance(optimizer, torch.optim.SGD)
+
+    assert optimizer.defaults["lr"] == 0.01
+
+    assert (
+        optimizer.defaults["weight_decay"]
+        == training["weight_decay"]
+    )

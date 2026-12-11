@@ -100,9 +100,9 @@ training:
   local_epochs: 1
   batch_size: 4
 
-  optimizer: adamw
+  optimizer: sgd
+  learning_rate: 0.01
 
-  learning_rate: 0.001
   weight_decay: 0.01
 
   betas: [0.9, 0.999]
@@ -118,7 +118,7 @@ aggregation:
   method: fedavg
 
   # 每隔多少轮进行一次客户端 LoRA 聚合
-  interval: 3
+  interval: 1
 
 
 # ==========================================

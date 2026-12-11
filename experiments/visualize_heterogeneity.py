@@ -538,16 +538,12 @@ def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
 
     plots_dir = input_root / "plots"
 
+    # --------------------------------------------------------
+    # 1. Read and validate aggregated metrics first
+    # --------------------------------------------------------
+
     aggregated = read_csv(
         input_root / "aggregated_metrics.csv"
-    )
-
-    effects = read_csv(
-        input_root / "aggregation_effects.csv"
-    )
-
-    training = read_csv(
-        input_root / "aggregated_training_metrics.csv"
     )
 
     validate_aggregated_rows(
@@ -561,7 +557,22 @@ def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
         ],
     )
 
-    # Plot 1-4
+    # --------------------------------------------------------
+    # 2. Read remaining CSV files
+    # --------------------------------------------------------
+
+    effects = read_csv(
+        input_root / "aggregation_effects.csv"
+    )
+
+    training = read_csv(
+        input_root / "aggregated_training_metrics.csv"
+    )
+
+    # --------------------------------------------------------
+    # 3. Plot 1-4
+    # --------------------------------------------------------
+
     plot_specs = [
         (
             "mean_distance",
@@ -600,7 +611,10 @@ def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
             filename,
         )
 
-    # Plot 5-6
+    # --------------------------------------------------------
+    # 4. Plot 5-6
+    # --------------------------------------------------------
+
     plot_metric_vs_round(
         aggregated,
         "gradient_cosine",
@@ -621,13 +635,19 @@ def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
         alpha_for_timeseries,
     )
 
-    # Plot 7: three aggregation effect subplots as separate figures
+    # --------------------------------------------------------
+    # 5. Plot 7
+    # --------------------------------------------------------
+
     plot_aggregation_effects(
         effects,
         plots_dir,
     )
 
-    # Plot 8
+    # --------------------------------------------------------
+    # 6. Plot 8
+    # --------------------------------------------------------
+
     plot_training_loss(
         training,
         plots_dir,

@@ -1,5 +1,6 @@
 import json
 import random
+import copy
 from pathlib import Path
 
 import numpy as np
@@ -122,7 +123,55 @@ def save_json(path, data):
 
 
 # =========================================
-# 5. 通用单次实验执行器
+# 5. 优化器构建
+# =========================================
+
+def build_optimizer(
+    parameters,
+    optimizer_name,
+    learning_rate,
+    weight_decay,
+    betas=None,
+):
+    """
+    根据配置构建优化器。
+
+    optimizer_name 的合法性由 utils.config 负责校验。
+    """
+
+    if optimizer_name == "sgd":
+
+        return torch.optim.SGD(
+            parameters,
+            lr=learning_rate,
+            weight_decay=weight_decay,
+        )
+
+    if optimizer_name == "adam":
+
+        return torch.optim.Adam(
+            parameters,
+            lr=learning_rate,
+            betas=tuple(betas),
+            weight_decay=weight_decay,
+        )
+
+    if optimizer_name == "adamw":
+
+        return torch.optim.AdamW(
+            parameters,
+            lr=learning_rate,
+            betas=tuple(betas),
+            weight_decay=weight_decay,
+        )
+
+    raise ValueError(
+        f"Unsupported optimizer: {optimizer_name}"
+    )
+
+
+# =========================================
+# 6. 通用单次实验执行器
 # =========================================
 
 def run_single_experiment(
@@ -134,8 +183,8 @@ def run_single_experiment(
     train_batch_size=16,
     probe_batch_size=16,
 
-    client_lr=0.01,
-    server_lr=0.01,
+    client_lr=None,
+    server_lr=None,
 
     device="cpu",
 
@@ -174,10 +223,10 @@ def run_single_experiment(
             机制诊断 Probe Batch Size。
 
         client_lr:
-            客户端学习率。
+            客户端学习率。None 表示使用 training.learning_rate。
 
         server_lr:
-            服务器学习率。
+            服务器学习率。None 表示使用 training.learning_rate。
 
         device:
             CPU 或 CUDA 设备。
@@ -220,17 +269,39 @@ def run_single_experiment(
             "probe_batch_size must be >= 1."
         )
 
-    if client_lr <= 0 or server_lr <= 0:
-        raise ValueError(
-            "Learning rates must be positive."
-        )
-
     if not isinstance(seed, int):
         raise TypeError(
             "seed must be an integer."
         )
 
     device = torch.device(device)
+
+    # 创建独立配置，避免修改调用者传入的原始配置
+    config = copy.deepcopy(config)
+
+    # 确保数据生成使用当前实验指定的随机种子
+    config["experiment"]["seed"] = seed
+
+    # =====================================
+    # 5.1.1 解析训练超参数
+    # =====================================
+
+    training_config = config["training"]
+
+    # 未显式传入学习率时，使用配置文件中的值
+    default_lr = float(training_config["learning_rate"])
+
+    client_lr = default_lr if client_lr is None else client_lr
+    server_lr = default_lr if server_lr is None else server_lr
+
+    if client_lr <= 0 or server_lr <= 0:
+        raise ValueError(
+            "Learning rates must be positive."
+        )
+
+    optimizer_name = training_config["optimizer"]
+    weight_decay = float(training_config["weight_decay"])
+    betas = training_config.get("betas")
 
     # =====================================
     # 5.2 创建独立实验目录
@@ -375,9 +446,12 @@ def run_single_experiment(
             if p.requires_grad
         ]
 
-        optimizer = torch.optim.SGD(
+        optimizer = build_optimizer(
             trainable_parameters,
-            lr=client_lr,
+            optimizer_name=optimizer_name,
+            learning_rate=client_lr,
+            weight_decay=weight_decay,
+            betas=betas,
         )
 
         client_optimizers.append(
@@ -394,9 +468,12 @@ def run_single_experiment(
         if p.requires_grad
     ]
 
-    server_optimizer = torch.optim.SGD(
+    server_optimizer = build_optimizer(
         server_parameters,
-        lr=server_lr,
+        optimizer_name=optimizer_name,
+        learning_rate=server_lr,
+        weight_decay=weight_decay,
+        betas=betas,
     )
 
     criterion = nn.CrossEntropyLoss()

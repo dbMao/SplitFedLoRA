@@ -81,6 +81,19 @@ def write_experiment(root, alpha, seed, record):
         f.write(json.dumps(record) + "\n")
 
 
+def write_study_metadata(root, alphas, seeds, num_rounds):
+    metadata = {
+        "heterogeneity_levels": alphas,
+        "seeds": seeds,
+        "num_rounds": num_rounds,
+    }
+
+    (root / "study_metadata.json").write_text(
+        json.dumps(metadata),
+        encoding="utf-8",
+    )
+
+
 def test_matrix_off_diagonal_mean():
     matrix = [
         [1.0, 0.8, 0.6],
@@ -88,13 +101,13 @@ def test_matrix_off_diagonal_mean():
         [0.6, 0.4, 1.0],
     ]
 
-    result = matrix_off_diagonal_mean(matrix)
+    result = matrix_off_diagonal_mean(matrix, "test")
 
     assert result == pytest.approx(0.6)
 
 
 def test_extract_phase_metrics():
-    result = extract_phase_metrics(make_phase_data())
+    result = extract_phase_metrics(make_phase_data(), "test")
 
     assert result["mean_distance"] == pytest.approx(0.2)
     assert result["covariance_distance"] == pytest.approx(0.4)
@@ -119,7 +132,10 @@ def test_aggregate_metrics():
             "gradient_consistency_error": 0.01,
         })
 
-    result = aggregate_metrics(rows)
+    result = aggregate_metrics(
+        rows,
+        expected_seeds=[123, 456, 789],
+    )
 
     assert len(result) == 1
     assert result[0]["num_seeds"] == 3
@@ -128,6 +144,13 @@ def test_aggregate_metrics():
 
 
 def test_summarize_study_outputs(tmp_path):
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123, 456],
+        num_rounds=1,
+    )
+
     for seed in [123, 456]:
         write_experiment(
             tmp_path,
@@ -189,6 +212,18 @@ def test_summarize_study_missing_directory(tmp_path):
 
 
 def test_summarize_study_no_diagnostics(tmp_path):
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123],
+        num_rounds=1,
+    )
+
+    with pytest.raises(ValueError):
+        summarize_study(tmp_path)
+
+
+def test_summarize_study_missing_metadata(tmp_path):
     with pytest.raises(FileNotFoundError):
         summarize_study(tmp_path)
 

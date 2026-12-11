@@ -261,9 +261,11 @@ def validate_config(config: dict[str, Any]) -> None:
     _check_int(training, "local_epochs")
     _check_int(training, "batch_size")
 
-    if training.get("optimizer") not in ("adam", "adamw"):
+    optimizer = training.get("optimizer")
+
+    if optimizer not in ("sgd", "adam", "adamw"):
         raise ConfigError(
-            "training.optimizer must be adam or adamw."
+            "training.optimizer must be sgd, adam or adamw."
         )
 
     _check_number(
@@ -284,21 +286,23 @@ def validate_config(config: dict[str, Any]) -> None:
         minimum=0.0
     )
 
-    betas = training.get("betas")
+    if optimizer in ("adam", "adamw"):
 
-    if (
-        not isinstance(betas, list)
-        or len(betas) != 2
-        or any(
-            isinstance(b, bool)
-            or not isinstance(b, (int, float))
-            or not 0.0 <= b < 1.0
-            for b in betas
-        )
-    ):
-        raise ConfigError(
-            "training.betas must contain two numbers in [0, 1)."
-        )
+        betas = training.get("betas")
+
+        if (
+            not isinstance(betas, list)
+            or len(betas) != 2
+            or any(
+                isinstance(b, bool)
+                or not isinstance(b, (int, float))
+                or not 0.0 <= b < 1.0
+                for b in betas
+            )
+        ):
+            raise ConfigError(
+                "training.betas must contain two numbers in [0, 1)."
+            )
 
     # --------------------------------------
     # 8. Aggregation

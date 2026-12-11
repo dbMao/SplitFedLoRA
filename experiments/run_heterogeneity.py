@@ -31,9 +31,6 @@ NUM_ROUNDS = 10
 TRAIN_BATCH_SIZE = 16
 PROBE_BATCH_SIZE = 16
 
-CLIENT_LR = 0.01
-SERVER_LR = 0.01
-
 DEVICE = "cpu"
 
 RECORD_DIAGNOSTICS = True
@@ -54,8 +51,8 @@ def run_heterogeneity_study(
     train_batch_size=16,
     probe_batch_size=16,
 
-    client_lr=0.01,
-    server_lr=0.01,
+    client_lr=None,
+    server_lr=None,
 
     device="cpu",
 
@@ -124,17 +121,38 @@ def run_heterogeneity_study(
     )
 
     # =====================================
+    # 2.5 解析学习率
+    # =====================================
+
+    # 未显式指定时，使用基础配置文件中的学习率
+    default_lr = float(
+        base_config["training"]["learning_rate"]
+    )
+
+    client_lr = (
+        default_lr if client_lr is None else client_lr
+    )
+
+    server_lr = (
+        default_lr if server_lr is None else server_lr
+    )
+
+    # =====================================
     # 3. 保存整个研究实验的配置
     # =====================================
 
     study_metadata = {
         "study": "heterogeneity",
 
-        "heterogeneity_levels": heterogeneity_levels,
+        "heterogeneity_levels": [
+        float(alpha) for alpha in heterogeneity_levels
+    ],
 
-        "seeds": seeds,
+    "seeds": [
+        int(seed) for seed in seeds
+    ],
 
-        "num_rounds": num_rounds,
+    "num_rounds": int(num_rounds),
 
         "train_batch_size": train_batch_size,
 
@@ -365,10 +383,6 @@ def main():
         train_batch_size=TRAIN_BATCH_SIZE,
 
         probe_batch_size=PROBE_BATCH_SIZE,
-
-        client_lr=CLIENT_LR,
-
-        server_lr=SERVER_LR,
 
         device=DEVICE,
 

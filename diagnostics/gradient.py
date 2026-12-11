@@ -391,6 +391,14 @@ def probe_server_lora_gradients(
     # 13. 计算两两余弦相似度
     # =====================================
 
+    gradient_norms = torch.linalg.vector_norm(
+        gradient_matrix,
+        ord=2,
+        dim=1,
+    )
+
+    valid_gradient_mask = gradient_norms > 1e-12
+
     normalized_gradients = F.normalize(
         gradient_matrix,
         p=2,
@@ -402,6 +410,14 @@ def probe_server_lora_gradients(
         normalized_gradients
         @ normalized_gradients.T
     )
+
+    cosine_similarity[
+        ~valid_gradient_mask, :
+    ] = float("nan")
+
+    cosine_similarity[
+        :, ~valid_gradient_mask
+    ] = float("nan")
 
     # =====================================
     # 14. 计算联合数据的平均梯度
