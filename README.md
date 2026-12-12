@@ -73,7 +73,7 @@ y = x W^T + b + (alpha / rank) * x A^T B^T
 ```text
 SplitFedLoRA/
 ├── configs/                    # 实验配置
-│   ├── cpu_debug.yaml          # CPU 小规模调试配置
+│   ├── cpu_train.yaml          # CPU 参考实验配置
 │   ├── gpu_train.yaml          # GPU 正式训练配置
 │   └── smoke_test.yaml         # 快速冒烟实验配置
 ├── data/                       # 合成数据与联邦数据划分
@@ -81,7 +81,7 @@ SplitFedLoRA/
 ├── algorithms/                 # 训练、聚合、SplitFed Round
 ├── diagnostics/                # 表示 / 梯度 / 聚合前后诊断
 ├── experiments/                # 实验执行、汇总与可视化
-├── metrics/                    # 指标模块占位（当前为空）
+├── metrics/                    # 收敛判定等指标模块
 ├── utils/                      # 配置、设备、日志、种子
 ├── tests/                      # pytest 测试
 ├── outputs/                    # 运行产物（gitignore）
@@ -96,23 +96,23 @@ SplitFedLoRA/
 
 | 文件 | 用途 |
 | --- | --- |
-| `cpu_debug.yaml` | 2 客户端、小模型、3 轮，用于单元测试和本地调试 |
+| `cpu_train.yaml` | CPU 参考实验：3 客户端、hidden 128 / 4 层、5 轮 |
 | `smoke_test.yaml` | 快速端到端冒烟实验，`run_smoke_test.py` 默认读取 |
 | `gpu_train.yaml` | 大模型、10 客户端、50 轮，正式 GPU 训练使用 |
 
 主要配置段：
 
-- `experiment`：实验名、随机种子；
-- `runtime`：设备（`cpu`/`cuda`/`auto`）、混合精度、提前停止条件；
-- `data`：客户端数、样本数、输入维度、序列长度、类别数、异构强度、噪声；
-- `model`：隐藏维度、头数、层数、切分层位置、dropout；
+- `experiment`：实验名、随机种子、异构实验使用的种子列表；
+- `runtime`：设备（`cpu`/`cuda`/`auto`）、CPU 线程数、混合精度、提前停止条件；
+- `data`：客户端数、样本数、输入维度、序列长度、类别数、异构强度及实验档位、噪声；
+- `model`：隐藏维度、头数、层数、FFN 中间维度、切分层位置、dropout；
 - `lora`：秩、缩放系数、dropout；
-- `training`：轮数、batch、优化器、学习率、权重衰减、betas；
+- `training`：轮数、batch、每客户端最大 batch 数、优化器、学习率、权重衰减、betas；
 - `aggregation`：聚合方法与间隔；
-- `diagnostics`：诊断开关与采样上限；
+- `diagnostics`：诊断开关、Probe batch 与采样上限；
 - `output`：输出根目录与 checkpoint 策略。
 
-> 说明：当前单次执行器实际读取的是 `data`、`model`、`lora` 以及 `training` 中的 `optimizer / learning_rate / weight_decay / betas`。轮数、batch、设备由脚本参数显式传入；`runtime`、`aggregation.interval`、`diagnostics`、`output` 目前主要参与校验，或在停止条件中使用。
+> 说明：单次执行器读取 `data`、`model`、`lora`、`training` 中的优化器参数和 `runtime.threads`；异构 CLI 还读取 `experiment.seeds`、`data.heterogeneity_levels`、`training.max_batches_per_client`、`diagnostics.probe_batch_size` 与 `diagnostics.enabled`。`aggregation.interval` 和 `output` 目前主要参与校验，或在停止条件中使用。
 
 ### `data/`
 
@@ -165,7 +165,6 @@ SplitFedLoRA/
 | `representation.py` | 流式统计客户端中间表示的均值、协方差、客户端间 L2 / Frobenius 距离 |
 | `gradient.py` | 在固定服务器参数下，分别计算各客户端对服务器 LoRA 的梯度、范数、两两余弦相似度 |
 | `adaptation.py` | 组合表示与梯度探测；比较两个快照的变化 |
-| `manager.py` / `recorder.py` / `optimizer_state.py` | 预留占位，当前为空 |
 
 表示诊断使用流式一阶/二阶矩，不保存完整激活值，适合较大规模实验。
 
@@ -297,7 +296,7 @@ python -m pytest -q
 ### 方式一：冒烟测试（最快）
 
 ```bash
-python experiments/run_smoke_test.py
+python -m experiments.run_smoke_test
 ```
 
 它会读取 `configs/smoke_test.yaml`，在 `outputs/smoke_test/` 下跑 2 轮小规模训练，用来确认环境、模型、数据、诊断和日志都能跑通。
@@ -312,18 +311,19 @@ python experiments/run_smoke_test.py
 from utils.config import load_config
 from experiments.core import run_single_experiment
 
-config = load_config("configs/cpu_debug.yaml")
+config = load_config("configs/cpu_train.yaml")
 
 result = run_single_experiment(
     config=config,
     seed=123,
     output_dir="outputs/single_run",
-    num_rounds=3,
-    train_batch_size=4,
-    probe_batch_size=32,
+    num_rounds=5,
+    train_batch_size=8,
+    probe_batch_size=16,
     device="cpu",
     record_diagnostics=True,
-    stop_after_round=3,
+    max_batches_per_client=4,
+    stop_after_round=5,
     stop_after_stage="post_aggregation",
     max_batches_per_client=1,
 )
@@ -332,7 +332,8 @@ print(result["summary"])
 ```
 
 - `client_lr` / `server_lr` 不传时使用配置中的 `training.learning_rate`；
-- `device` 显式传入；GPU 实验传 `device="cuda"` 并使用 `configs/gpu_train.yaml`。
+- `device` 显式传入；GPU 实验传 `device="cuda"` 并使用 `configs/gpu_train.yaml`；
+- 传 `patience=5, min_delta=1e-4, min_rounds=10` 可启用收敛早停；不传则跑满 `num_rounds`。
 
 ### 方式三：完整异构实验（推荐流程）
 
@@ -340,27 +341,87 @@ print(result["summary"])
 
 #### 第 1 步：运行异构训练
 
-先确认输出目录为空（脚本拒绝写入非空目录）：
+通过命令行参数选择配置文件、种子、异构强度和输出目录：
 
 ```bash
-rm -rf outputs/heterogeneity_pilot
-python experiments/run_heterogeneity.py
+python -m experiments.run_heterogeneity \
+    --config configs/cpu_train.yaml \
+    --output outputs/heterogeneity_study
 ```
 
-实验矩阵由 `experiments/run_heterogeneity.py` 顶部的常量控制：
+种子和异构强度优先读取配置：
 
-```python
-SEEDS = [123]
-HETEROGENEITY_LEVELS = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
-NUM_ROUNDS = 10
+- `experiment.seeds`
+- `data.heterogeneity_levels`
+
+`configs/cpu_train.yaml` 当前定义为：
+
+```text
+seeds  = [42]
+alphas = [0.0, 0.5, 1.0]
 ```
 
-脚本以 `configs/smoke_test.yaml` 为基础配置，对每组实验覆盖 `heterogeneity` 与随机种子，并写出 `outputs/heterogeneity_pilot/study_metadata.json`。该入口默认使用 CPU；若要用 GPU 或大模型，请按“方式二”直接调用 `run_single_experiment`。
+配置中未提供这些字段时，回退到内置的 5 个种子 × 6 档异构强度。
+
+常用参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--config` | 基础 YAML，默认 `configs/cpu_train.yaml` |
+| `--output` | 输出根目录，默认 `outputs/heterogeneity_study` |
+| `--seeds` | 默认读取 `experiment.seeds`，未配置时为内置 5 个种子 |
+| `--alphas` | 默认读取 `data.heterogeneity_levels`，未配置时为内置 6 档 |
+| `--rounds` | 训练轮数，默认读取 `training.rounds` |
+| `--train-batch-size` | 训练 batch，默认读取 `training.batch_size` |
+| `--probe-batch-size` | 诊断 batch，默认读取 `diagnostics.probe_batch_size`（否则 16） |
+| `--device` | `cpu` / `cuda` / `auto`，默认读取 `runtime.device` |
+| `--client-lr` / `--server-lr` | 覆盖配置中的学习率 |
+| `--max-batches-per-client` | 默认读取 `training.max_batches_per_client` |
+| `--patience` | 连续多少轮无有效改善后早停；默认关闭 |
+| `--min-delta` | 判定为有效改善所需的最小损失下降量 |
+| `--min-rounds` | 允许早停前至少完成的轮数 |
+| `--overwrite` | 输出目录已存在时先删除再运行 |
+
+例如用 GPU 大配置跑完整矩阵：
+
+```bash
+python -m experiments.run_heterogeneity \
+    --config configs/gpu_train.yaml \
+    --output outputs/heterogeneity_gpu \
+    --device cuda
+```
+
+脚本会写出 `<output>/study_metadata.json`，供汇总阶段校验实验矩阵。
+
+> 不加 `--overwrite` 时，脚本拒绝写入非空目录。
+
+#### 收敛早停
+
+默认是固定轮数训练。加上 `--patience` 后启用基于训练损失的早停：
+
+```bash
+python -m experiments.run_heterogeneity \
+    --config configs/cpu_train.yaml \
+    --output outputs/heterogeneity_study \
+    --rounds 50 \
+    --patience 5 \
+    --min-delta 1e-4 \
+    --min-rounds 10
+```
+
+判定规则：
+
+- 当前轮 `mean_loss` 比历史最优至少下降 `min_delta`，视为有效改善，计数器清零；
+- 否则“未改善轮数”加一；
+- 连续 `patience` 轮未改善，且已完成至少 `min_rounds` 轮，则提前停止；
+- 每个实验的 `run_summary.json` 会记录 `converged`、`best_loss` 和 `executed_rounds`。
+
+注意：不同种子/异构度的实验可能停在不同轮次。汇总脚本会允许这种“缺少末尾轮次”的情况（但拒绝中间空洞），跨种子统计按实际存在的轮次计算；图表会使用所有 α 都能到达的最大公共轮次做横向比较。
 
 #### 第 2 步：汇总跨种子统计
 
 ```bash
-python experiments/summarize_heterogeneity.py --input outputs/heterogeneity_pilot
+python -m experiments.summarize_heterogeneity --input outputs/heterogeneity_study
 ```
 
 它会先校验 `study_metadata.json` 中声明的实验矩阵与实际目录是否一致，然后生成：
@@ -372,17 +433,17 @@ python experiments/summarize_heterogeneity.py --input outputs/heterogeneity_pilo
 - `aggregated_training_metrics.csv`
 - `summary_report.json`
 
-> 如果 `outputs/heterogeneity_pilot/` 是旧版本脚本生成的（缺少 `study_metadata.json`），汇总会直接报错，需要重新运行第 1 步。
+> 如果输出目录是旧版本脚本生成的（缺少 `study_metadata.json`），汇总会直接报错，需要重新运行第 1 步。
 
 #### 第 3 步：生成图表
 
 ```bash
-python experiments/visualize_heterogeneity.py \
-    --input outputs/heterogeneity_pilot \
+python -m experiments.visualize_heterogeneity \
+    --input outputs/heterogeneity_study \
     --timeseries-alpha 0.6
 ```
 
-图表输出到 `outputs/heterogeneity_pilot/plots/`，同时生成 PNG 和 PDF。
+图表输出到 `outputs/heterogeneity_study/plots/`，同时生成 PNG 和 PDF。
 
 ### GPU 训练
 
@@ -418,7 +479,7 @@ run_single_experiment(
 | `final_checkpoint.pt` | 最终客户端/服务器参数与优化器状态 |
 | `metrics.csv` | 每轮 × 每客户端的训练损失、三阶段均值/方差/梯度范数、聚合前后变化 |
 | `diagnostics.jsonl` | 每轮一行，包含三阶段完整诊断摘要与阶段间变化 |
-| `run_summary.json` | 执行轮数、最终损失、停止位置 |
+| `run_summary.json` | 执行轮数、最终损失、停止位置、是否收敛、最优损失 |
 | `raw/round_xxxx.pt` | 可选：完整原始诊断 Tensor |
 
 ### 研究级输出（`outputs/heterogeneity_pilot/`）
@@ -439,7 +500,7 @@ run_single_experiment(
 
 ## 7. 图表解读
 
-`visualize_heterogeneity.py` 会生成 10 张图。图中误差棒/阴影带表示跨随机种子的标准差；当前默认只有 1 个 seed，因此标准差为 0。
+`visualize_heterogeneity.py` 会生成 10 张图。图中误差棒/阴影带表示跨随机种子的标准差；默认 5 个种子时，误差棒/阴影带即跨种子波动。
 
 ### 图 1：`01_mean_distance_vs_alpha`
 
@@ -508,12 +569,13 @@ run_single_experiment(
 
 为避免误读实验结果，以下几点需要明确：
 
+- **默认固定轮数，可选收敛早停**：不传 `--patience` 时严格跑满 `--rounds`；传入后按训练损失连续若干轮无改善提前停止。
 - **每轮聚合一次**：训练循环每轮结束都会执行 FedAvg；`aggregation.interval` 目前只参与配置校验（以及 `post_aggregation` 停止条件的整除检查），不会跳过聚合轮次。
 - **优化器由配置驱动**：`training.optimizer` 支持 `sgd` / `adam` / `adamw`；学习率、权重衰减、betas 从配置读取，函数参数 `client_lr` / `server_lr` 可覆盖。
-- **轮数/batch/设备是显式参数**：`run_single_experiment` 不会自动读取 `training.rounds`、`training.batch_size`、`runtime.device`，请通过参数传入。
+- **轮数/batch/设备由入口解析**：`run_single_experiment` 本身不会自动读取 `training.rounds`、`training.batch_size`、`runtime.device`；`run_heterogeneity` CLI 会把它们作为默认值解析后传入，也可用 `--rounds`、`--train-batch-size`、`--device` 覆盖。
 - **`local_epochs`** 当前仅做校验，未在训练循环中使用。
 - **混合精度**：`utils/device.py` 提供 `autocast_context()`，但当前单次执行器未自动启用。
-- **占位模块**：`metrics/`、`utils/checkpoint.py`、`utils/logger.py`、`utils/seed.py`、`diagnostics/manager.py`、`diagnostics/recorder.py`、`diagnostics/optimizer_state.py`、`main.py` 目前为空，属于预留扩展点。
+- **占位模块**：`metrics/communication.py`、`metrics/evaluation.py`、`utils/checkpoint.py`、`utils/logger.py`、`utils/seed.py`、`main.py` 目前为空，属于预留扩展点。
 
 ---
 
@@ -531,6 +593,7 @@ python -m pytest -q
 - 激活值拼接与梯度缩放；
 - FedAvg 加权聚合；
 - SplitFed Round 的停止阶段；
+- 收敛早停判定、`min_rounds` 保护与汇总对早停实验的兼容；
 - 表示/梯度/聚合前后诊断；
 - 单次实验、异构实验、汇总与可视化。
 
@@ -538,7 +601,7 @@ python -m pytest -q
 
 ## 10. 扩展方向
 
-- 在 `metrics/` 中实现通信量、收敛速度、最终评估精度；
+- 在 `metrics/` 中继续实现通信量、收敛速度、最终评估精度（收敛早停已有基础实现）；
 - 将 `runtime.device` 与 `autocast_context()` 接入单次执行器，实现自动设备选择与混合精度；
 - 支持更多聚合算法（当前仅 FedAvg）；
 - 将 `aggregation.interval` 真正接入训练循环；

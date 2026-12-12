@@ -27,13 +27,13 @@ def collect_lora_parameters(model):
 def test_build_split_models():
 
     # =====================================
-    # 1. 加载 CPU 调试配置
+    # 1. 加载 CPU 训练配置
     # =====================================
 
     project_root = Path(__file__).resolve().parents[1]
 
     config_path = (
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     config = load_config(config_path)

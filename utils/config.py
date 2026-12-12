@@ -128,6 +128,24 @@ def validate_config(config: dict[str, Any]) -> None:
 
     _check_int(experiment, "seed", minimum=0)
 
+    seeds = experiment.get("seeds")
+
+    if seeds is not None:
+
+        if (
+            not isinstance(seeds, list)
+            or not seeds
+            or any(
+                type(value) is not int
+                or value < 0
+                for value in seeds
+            )
+        ):
+            raise ConfigError(
+                "experiment.seeds must be a non-empty list "
+                "of non-negative integers."
+            )
+
     # --------------------------------------
     # 3. Runtime
     # --------------------------------------
@@ -141,6 +159,15 @@ def validate_config(config: dict[str, Any]) -> None:
 
     _check_bool(runtime, "allow_fallback")
     _check_bool(runtime, "mixed_precision")
+
+    threads = runtime.get("threads")
+
+    if threads is not None:
+
+        if type(threads) is not int or threads < 1:
+            raise ConfigError(
+                "runtime.threads must be a positive integer."
+            )
 
     if runtime.get("precision") not in ("fp16", "bf16"):
         raise ConfigError(
@@ -193,6 +220,25 @@ def validate_config(config: dict[str, Any]) -> None:
         minimum=0.0,
         maximum=1.0
     )
+
+    levels = data.get("heterogeneity_levels")
+
+    if levels is not None:
+
+        if (
+            not isinstance(levels, list)
+            or not levels
+            or any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not 0.0 <= value <= 1.0
+                for value in levels
+            )
+        ):
+            raise ConfigError(
+                "data.heterogeneity_levels must be a non-empty "
+                "list of numbers in [0, 1]."
+            )
     _check_number(
         data,
         "noise_std",
@@ -212,6 +258,18 @@ def validate_config(config: dict[str, Any]) -> None:
     num_heads = _check_int(model, "num_heads")
     num_layers = _check_int(model, "num_layers")
     split_layer = _check_int(model, "split_layer")
+
+    ffn_hidden_dim = model.get("ffn_hidden_dim")
+
+    if ffn_hidden_dim is not None:
+
+        if (
+            type(ffn_hidden_dim) is not int
+            or ffn_hidden_dim < 1
+        ):
+            raise ConfigError(
+                "model.ffn_hidden_dim must be a positive integer."
+            )
 
     if hidden_dim % num_heads != 0:
         raise ConfigError(
@@ -260,6 +318,9 @@ def validate_config(config: dict[str, Any]) -> None:
 
     _check_int(training, "local_epochs")
     _check_int(training, "batch_size")
+
+    if training.get("max_batches_per_client") is not None:
+        _check_int(training, "max_batches_per_client")
 
     optimizer = training.get("optimizer")
 
@@ -352,6 +413,10 @@ def validate_config(config: dict[str, Any]) -> None:
         _check_bool(diagnostics, key)
 
     _check_int(diagnostics, "every_n_rounds")
+
+    if diagnostics.get("probe_batch_size") is not None:
+        _check_int(diagnostics, "probe_batch_size")
+
     _check_int(
         diagnostics,
         "max_probe_samples_per_client"

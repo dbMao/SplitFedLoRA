@@ -37,7 +37,7 @@ def test_federated_split_training_round():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     num_clients = config["data"]["num_clients"]
@@ -156,17 +156,22 @@ def test_federated_split_training_round():
     assert len(result["client_losses"]) == num_clients
 
     assert len(result["client_steps"]) == num_clients
-    # 两个客户端每个 Batch 都有4个样本。
-    # 每个全局步骤应当拼接成8个样本。
-    assert server_batch_sizes == [8, 8]
+    # 每个客户端每个 Batch 都有 4 个样本，
+    # 每个全局步骤拼接后的样本数为 num_clients * 4。
+    expected_server_batch = num_clients * 4
 
-    # 服务器只更新两次，而不是四次。
+    assert server_batch_sizes == [
+        expected_server_batch,
+        expected_server_batch,
+    ]
+
+    # 服务器只更新两次，而不是每个客户端一次。
     assert result["global_steps"] == 2
 
     assert result["server_updates"] == 2
 
-    # 客户端各执行两个 Batch，总计四次。
-    assert result["total_steps"] == 4
+    # 每个客户端执行两个 Batch。
+    assert result["total_steps"] == num_clients * 2
 
     assert all(
             torch.isfinite(torch.tensor(loss))
@@ -200,7 +205,7 @@ def test_federated_split_rejects_mismatched_inputs():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     clients, server = build_federated_models(config)

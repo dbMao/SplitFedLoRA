@@ -168,9 +168,21 @@ def plot_metric_vs_alpha(
             f"No {FINAL_PHASE} records found"
         )
 
-    final_round = max(
-        int(row["round"]) for row in selected
-    )
+    # 每个 alpha 可能因早停在不同轮次结束。
+    # 取所有 alpha 都能到达的最大公共轮次，
+    # 保证横向比较时每个 alpha 都有数据点。
+    rounds_by_alpha = {}
+
+    for row in selected:
+
+        alpha = float(row["alpha"])
+
+        rounds_by_alpha[alpha] = max(
+            rounds_by_alpha.get(alpha, 0),
+            int(row["round"]),
+        )
+
+    final_round = min(rounds_by_alpha.values())
 
     selected = [
         row for row in selected
@@ -473,10 +485,18 @@ def plot_training_loss(
     rows,
     output_dir,
 ):
-    final_round = max(
-        int(row["round"])
-        for row in rows
-    )
+    rounds_by_alpha = {}
+
+    for row in rows:
+
+        alpha = float(row["alpha"])
+
+        rounds_by_alpha[alpha] = max(
+            rounds_by_alpha.get(alpha, 0),
+            int(row["round"]),
+        )
+
+    final_round = min(rounds_by_alpha.values())
 
     selected = [
         row for row in rows

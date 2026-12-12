@@ -1,23 +1,31 @@
+import argparse
 import csv
 import copy
 import json
+import math
+import shutil
 
 from pathlib import Path
 
 from utils.config import load_config
+from utils.device import resolve_device
 
 from experiments.core import run_single_experiment
 
 
 # =========================================
-# 1. 异构性实验设计
+# 1. 异构性实验默认设计
 # =========================================
 
-SEEDS = [
+DEFAULT_SEEDS = [
     123,
+    456,
+    789,
+    1011,
+    1213,
 ]
 
-HETEROGENEITY_LEVELS = [
+DEFAULT_HETEROGENEITY_LEVELS = [
     0.0,
     0.2,
     0.4,
@@ -26,15 +34,7 @@ HETEROGENEITY_LEVELS = [
     1.0,
 ]
 
-NUM_ROUNDS = 10
-
-TRAIN_BATCH_SIZE = 16
-PROBE_BATCH_SIZE = 16
-
-DEVICE = "cpu"
-
-RECORD_DIAGNOSTICS = True
-SAVE_RAW_DIAGNOSTICS = False
+DEFAULT_PROBE_BATCH_SIZE = 16
 
 
 # =========================================
@@ -60,6 +60,10 @@ def run_heterogeneity_study(
     save_raw_diagnostics=False,
 
     max_batches_per_client=None,
+
+    patience=None,
+    min_delta=0.0,
+    min_rounds=1,
 ):
     """
     执行一组异构性对照实验。
@@ -92,6 +96,36 @@ def run_heterogeneity_study(
     if num_rounds < 1:
         raise ValueError(
             "num_rounds must be >= 1."
+        )
+
+    if patience is not None:
+
+        if (
+            isinstance(patience, bool)
+            or not isinstance(patience, int)
+            or patience < 1
+        ):
+            raise ValueError(
+                "patience must be a positive integer or None."
+            )
+
+    if (
+        isinstance(min_delta, bool)
+        or not isinstance(min_delta, (int, float))
+        or not math.isfinite(min_delta)
+        or min_delta < 0
+    ):
+        raise ValueError(
+            "min_delta must be a non-negative finite number."
+        )
+
+    if (
+        isinstance(min_rounds, bool)
+        or not isinstance(min_rounds, int)
+        or min_rounds < 1
+    ):
+        raise ValueError(
+            "min_rounds must be a positive integer."
         )
 
     for alpha in heterogeneity_levels:
@@ -167,6 +201,14 @@ def run_heterogeneity_study(
         "record_diagnostics": record_diagnostics,
 
         "save_raw_diagnostics": save_raw_diagnostics,
+
+        "max_batches_per_client": max_batches_per_client,
+
+        "patience": patience,
+
+        "min_delta": min_delta,
+
+        "min_rounds": min_rounds,
 
         "num_experiments": (
             len(heterogeneity_levels) * len(seeds)
@@ -272,6 +314,12 @@ def run_heterogeneity_study(
                 max_batches_per_client=max_batches_per_client,
 
                 save_raw_diagnostics=save_raw_diagnostics,
+
+                patience=patience,
+
+                min_delta=min_delta,
+
+                min_rounds=min_rounds,
             )
 
             summary = result["summary"]
@@ -286,6 +334,11 @@ def run_heterogeneity_study(
             print(
                 f"Final mean loss: "
                 f"{summary['final_mean_loss']}"
+            )
+
+            print(
+                f"Converged: "
+                f"{summary['converged']}"
             )
 
     # =====================================
@@ -351,44 +404,283 @@ def main():
 
     project_root = Path(__file__).resolve().parents[1]
 
-    # 基础实验配置
-    config_path = (
-        project_root
-        / "configs"
-        / "smoke_test.yaml"
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run a SplitFedLoRA heterogeneity study: "
+            "config x seeds x heterogeneity levels."
+        )
     )
 
-    base_config = load_config(
-        config_path
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=project_root / "configs" / "cpu_train.yaml",
+        help="基础实验配置（默认 configs/cpu_train.yaml）。",
     )
 
-    # 所有异构性实验的统一输出目录
-    output_root = (
-        project_root
-        / "outputs"
-        / "heterogeneity_pilot"
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=project_root / "outputs" / "heterogeneity_study",
+        help="输出根目录（默认 outputs/heterogeneity_study）。",
     )
+
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        default=None,
+        help=(
+            "随机种子列表；默认读取 experiment.seeds，"
+            "未配置时使用内置 5 个种子。"
+        ),
+    )
+
+    parser.add_argument(
+        "--alphas",
+        type=float,
+        nargs="+",
+        default=None,
+        help=(
+            "异构强度列表；默认读取 "
+            "data.heterogeneity_levels，"
+            "未配置时使用内置 6 档。"
+        ),
+    )
+
+    parser.add_argument(
+        "--rounds",
+        type=int,
+        default=None,
+        help="训练轮数（默认读取 training.rounds）。",
+    )
+
+    parser.add_argument(
+        "--train-batch-size",
+        type=int,
+        default=None,
+        help="训练 batch 大小（默认读取 training.batch_size）。",
+    )
+
+    parser.add_argument(
+        "--probe-batch-size",
+        type=int,
+        default=None,
+        help=(
+            "诊断 Probe batch 大小；默认读取 "
+            "diagnostics.probe_batch_size，未配置时为 16。"
+        ),
+    )
+
+    parser.add_argument(
+        "--device",
+        type=str,
+        default=None,
+        help="cpu / cuda / auto（默认读取 runtime.device）。",
+    )
+
+    parser.add_argument(
+        "--client-lr",
+        type=float,
+        default=None,
+        help="客户端学习率（默认读取 training.learning_rate）。",
+    )
+
+    parser.add_argument(
+        "--server-lr",
+        type=float,
+        default=None,
+        help="服务器学习率（默认读取 training.learning_rate）。",
+    )
+
+    parser.add_argument(
+        "--max-batches-per-client",
+        type=int,
+        default=None,
+        help=(
+            "每个客户端每轮最多训练的 batch 数；"
+            "默认读取 training.max_batches_per_client。"
+        ),
+    )
+
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=None,
+        help=(
+            "连续多少轮没有有效改善后提前停止；"
+            "默认关闭。"
+        ),
+    )
+
+    parser.add_argument(
+        "--min-delta",
+        type=float,
+        default=0.0,
+        help="判定为有效改善所需的最小损失下降量。",
+    )
+
+    parser.add_argument(
+        "--min-rounds",
+        type=int,
+        default=1,
+        help="允许早停前至少完成的轮数。",
+    )
+
+    parser.add_argument(
+        "--save-raw-diagnostics",
+        action="store_true",
+        help="同时保存每轮原始诊断 Tensor。",
+    )
+
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="输出目录已存在时先删除再运行。",
+    )
+
+    args = parser.parse_args()
+
+    # =====================================
+    # 1. 加载配置并解析参数
+    # =====================================
+
+    base_config = load_config(args.config)
+
+    num_rounds = (
+        args.rounds
+        if args.rounds is not None
+        else base_config["training"]["rounds"]
+    )
+
+    train_batch_size = (
+        args.train_batch_size
+        if args.train_batch_size is not None
+        else base_config["training"]["batch_size"]
+    )
+
+    seeds = (
+        args.seeds
+        if args.seeds is not None
+        else (
+            base_config["experiment"].get("seeds")
+            or DEFAULT_SEEDS
+        )
+    )
+
+    alphas = (
+        args.alphas
+        if args.alphas is not None
+        else (
+            base_config["data"].get(
+                "heterogeneity_levels"
+            )
+            or DEFAULT_HETEROGENEITY_LEVELS
+        )
+    )
+
+    probe_batch_size = (
+        args.probe_batch_size
+        if args.probe_batch_size is not None
+        else base_config["diagnostics"].get(
+            "probe_batch_size",
+            DEFAULT_PROBE_BATCH_SIZE,
+        )
+    )
+
+    max_batches_per_client = (
+        args.max_batches_per_client
+        if args.max_batches_per_client is not None
+        else base_config["training"].get(
+            "max_batches_per_client"
+        )
+    )
+
+    record_diagnostics = base_config["diagnostics"]["enabled"]
+
+    if args.device is not None:
+
+        device_config = copy.deepcopy(base_config)
+
+        device_config["runtime"]["device"] = args.device
+
+        device = resolve_device(device_config)
+
+    else:
+
+        device = resolve_device(base_config)
+
+    output_root = args.output
+
+    if (
+        args.overwrite
+        and output_root.exists()
+    ):
+        shutil.rmtree(output_root)
+
+    # =====================================
+    # 2. 打印本次实验计划
+    # =====================================
+
+    print("=" * 60)
+    print("SplitFedLoRA heterogeneity study")
+    print(f"Config      : {args.config}")
+    print(f"Output      : {output_root}")
+    print(f"Seeds       : {seeds}")
+    print(f"Alphas      : {alphas}")
+    print(f"Rounds      : {num_rounds}")
+    print(f"Train batch : {train_batch_size}")
+    print(f"Probe batch : {probe_batch_size}")
+    print(
+        f"Max batches : "
+        f"{max_batches_per_client if max_batches_per_client is not None else 'unlimited'}"
+    )
+    print(f"Diagnostics : {record_diagnostics}")
+    print(f"Device      : {device}")
+    print(
+        f"Patience    : "
+        f"{args.patience if args.patience is not None else 'disabled'}"
+    )
+    print(f"Min delta   : {args.min_delta}")
+    print(f"Min rounds  : {args.min_rounds}")
+    print(
+        f"Experiments : "
+        f"{len(seeds) * len(alphas)}"
+    )
+    print("=" * 60)
 
     result = run_heterogeneity_study(
         base_config=base_config,
 
         output_root=output_root,
 
-        heterogeneity_levels=HETEROGENEITY_LEVELS,
+        heterogeneity_levels=alphas,
 
-        seeds=SEEDS,
+        seeds=seeds,
 
-        num_rounds=NUM_ROUNDS,
+        num_rounds=num_rounds,
 
-        train_batch_size=TRAIN_BATCH_SIZE,
+        train_batch_size=train_batch_size,
 
-        probe_batch_size=PROBE_BATCH_SIZE,
+        probe_batch_size=probe_batch_size,
 
-        device=DEVICE,
+        client_lr=args.client_lr,
 
-        record_diagnostics=RECORD_DIAGNOSTICS,
+        server_lr=args.server_lr,
 
-        save_raw_diagnostics=SAVE_RAW_DIAGNOSTICS,
+        device=device,
+
+        record_diagnostics=record_diagnostics,
+
+        save_raw_diagnostics=args.save_raw_diagnostics,
+
+        max_batches_per_client=max_batches_per_client,
+
+        patience=args.patience,
+
+        min_delta=args.min_delta,
+
+        min_rounds=args.min_rounds,
     )
 
     print("\nExperiment summary:")

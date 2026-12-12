@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def get_test_config():
 
     return load_config(
-        ROOT / "configs" / "cpu_debug.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
 
@@ -28,7 +28,12 @@ def test_dataset_shapes():
         config
     )
 
-    assert len(federated_data.clients) == 2
+    data_cfg = config["data"]
+
+    assert (
+        len(federated_data.clients)
+        == data_cfg["num_clients"]
+    )
 
     for client in federated_data.clients:
 
@@ -36,13 +41,22 @@ def test_dataset_shapes():
 
         probe = client.probe_dataset
 
-        assert len(train) == 64
+        assert (
+            len(train)
+            == data_cfg["train_samples_per_client"]
+        )
 
-        assert len(probe) == 32
+        assert (
+            len(probe)
+            == data_cfg["probe_samples_per_client"]
+        )
 
         x, y = train[0]
 
-        assert x.shape == (8, 16)
+        assert x.shape == (
+            data_cfg["sequence_length"],
+            data_cfg["input_dim"],
+        )
 
         assert y.ndim == 0
 
@@ -180,7 +194,13 @@ def test_dataloader():
 
     x, y = next(iter(loader))
 
-    assert x.shape == (4, 8, 16)
+    data_cfg = config["data"]
+
+    assert x.shape == (
+        4,
+        data_cfg["sequence_length"],
+        data_cfg["input_dim"],
+    )
 
     assert y.shape == (4,)
 

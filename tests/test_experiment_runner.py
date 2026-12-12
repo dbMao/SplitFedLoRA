@@ -54,7 +54,7 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     config["data"]["num_clients"] = 2
@@ -216,7 +216,7 @@ def test_experiment_runner_stops_at_round_start(tmp_path):
     )
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     clients, server = build_federated_models(config)
@@ -278,3 +278,130 @@ def test_experiment_runner_stops_at_round_start(tmp_path):
     assert result["stopped_at_stage"] == "round_start"
 
     assert result["history"][0]["training"] is None
+
+
+def make_convergence_setup():
+    """构建一个不启用诊断的小型训练环境。"""
+
+    from pathlib import Path
+
+    project_root = Path(__file__).resolve().parents[1]
+
+    config = load_config(
+        project_root / "configs" / "cpu_train.yaml"
+    )
+
+    config["data"]["num_clients"] = 2
+
+    clients, server = build_federated_models(config)
+
+    client_optimizers = [
+        torch.optim.SGD(
+            filter(
+                lambda p: p.requires_grad,
+                client.parameters(),
+            ),
+            lr=0.1,
+        )
+        for client in clients
+    ]
+
+    server_optimizer = torch.optim.SGD(
+        filter(
+            lambda p: p.requires_grad,
+            server.parameters(),
+        ),
+        lr=0.1,
+    )
+
+    input_dim = config["data"]["input_dim"]
+    sequence_length = config["data"]["sequence_length"]
+    num_classes = config["data"]["num_classes"]
+
+    loaders = [
+        make_loader(
+            count=8,
+            sequence_length=sequence_length,
+            input_dim=input_dim,
+            num_classes=num_classes,
+        )
+        for _ in clients
+    ]
+
+    return (
+        clients,
+        server,
+        loaders,
+        client_optimizers,
+        server_optimizer,
+    )
+
+
+def test_experiment_runner_stops_on_convergence(tmp_path):
+
+    torch.manual_seed(123)
+
+    (
+        clients,
+        server,
+        loaders,
+        client_optimizers,
+        server_optimizer,
+    ) = make_convergence_setup()
+
+    result = run_splitfed_experiment(
+        clients=clients,
+        server=server,
+        client_loaders=loaders,
+        client_optimizers=client_optimizers,
+        server_optimizer=server_optimizer,
+        criterion=nn.CrossEntropyLoss(),
+        num_rounds=5,
+        output_dir=tmp_path,
+        record_diagnostics=False,
+        max_batches_per_client=1,
+        patience=1,
+        min_delta=1e9,
+    )
+
+    assert result["converged"] is True
+
+    # 第 1 轮建立最优损失，第 2 轮未改善即停止
+    assert result["executed_rounds"] == 2
+
+    assert result["stopped_at_round"] == 2
+
+    assert result["rounds_without_improvement"] == 1
+
+
+def test_experiment_runner_respects_min_rounds(tmp_path):
+
+    torch.manual_seed(123)
+
+    (
+        clients,
+        server,
+        loaders,
+        client_optimizers,
+        server_optimizer,
+    ) = make_convergence_setup()
+
+    result = run_splitfed_experiment(
+        clients=clients,
+        server=server,
+        client_loaders=loaders,
+        client_optimizers=client_optimizers,
+        server_optimizer=server_optimizer,
+        criterion=nn.CrossEntropyLoss(),
+        num_rounds=5,
+        output_dir=tmp_path,
+        record_diagnostics=False,
+        max_batches_per_client=1,
+        patience=1,
+        min_delta=1e9,
+        min_rounds=3,
+    )
+
+    assert result["converged"] is True
+
+    assert result["executed_rounds"] == 3

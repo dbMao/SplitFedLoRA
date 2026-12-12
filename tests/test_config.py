@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "filename",
     [
-        "cpu_debug.yaml",
+        "cpu_train.yaml",
         "gpu_train.yaml"
     ]
 )
@@ -39,21 +39,40 @@ def test_config_loading(filename):
     )
 
 
-def test_cpu_debug_config():
+def test_cpu_train_config():
 
     config = load_config(
-        ROOT / "configs" / "cpu_debug.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     assert config["runtime"]["device"] == "cpu"
+    assert config["runtime"]["threads"] == 4
 
-    assert config["model"]["hidden_dim"] == 16
+    assert config["data"]["num_clients"] == 3
+    assert config["data"]["sequence_length"] == 64
+    assert config["data"]["heterogeneity_levels"] == [0.0, 0.5, 1.0]
+
+    assert config["model"]["hidden_dim"] == 128
+    assert config["model"]["ffn_hidden_dim"] == 512
+    assert config["model"]["num_heads"] == 4
+    assert config["model"]["num_layers"] == 4
+    assert config["model"]["split_layer"] == 2
+
+    assert config["lora"]["rank"] == 4
+    assert config["lora"]["alpha"] == 8
 
     assert config["training"]["optimizer"] == "sgd"
+    assert config["training"]["rounds"] == 5
+    assert config["training"]["batch_size"] == 8
+    assert config["training"]["max_batches_per_client"] == 4
+
+    assert config["experiment"]["seeds"] == [42]
+
+    assert config["diagnostics"]["probe_batch_size"] == 16
 
     assert config["aggregation"]["interval"] == 1
 
-    assert config["runtime"]["stop"]["after_round"] == 3
+    assert config["runtime"]["stop"]["after_round"] == 5
 
 
 def test_gpu_config():
@@ -72,7 +91,7 @@ def test_gpu_config():
 def test_invalid_model_config():
 
     config = load_config(
-        ROOT / "configs" / "cpu_debug.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)
@@ -88,7 +107,7 @@ def test_invalid_model_config():
 def test_invalid_aggregation_stop():
 
     config = load_config(
-        ROOT / "configs" / "cpu_debug.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)

@@ -11,13 +11,13 @@ from experiments.core.single_run import build_optimizer
 def test_single_experiment(tmp_path):
 
     # =====================================
-    # 1. 加载 CPU 调试配置
+    # 1. 加载 CPU 训练配置
     # =====================================
 
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     # =====================================
@@ -116,7 +116,7 @@ def test_optimizer_is_built_from_config():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     training = config["training"]

@@ -1,8 +1,11 @@
+import math
+
 from pathlib import Path
 
 import torch.nn as nn
 
 from algorithms.splitfed import train_splitfed_round
+from metrics.convergence import ConvergenceTracker
 from utils.experiment_logger import ExperimentLogger
 
 
@@ -29,6 +32,9 @@ def run_splitfed_experiment(
     stop_after_stage="post_aggregation",
     max_batches_per_client=None,
     save_raw_diagnostics=False,
+    patience=None,
+    min_delta=0.0,
+    min_rounds=1,
 ):
     """
     执行多轮 SplitFedLoRA 实验。
@@ -54,6 +60,16 @@ def run_splitfed_experiment(
 
         output_dir:
             实验结果保存目录。
+
+        patience:
+            连续多少轮没有有效改善后提前停止。
+            None 表示不启用收敛早停。
+
+        min_delta:
+            判定为有效改善所需的最小损失下降量。
+
+        min_rounds:
+            允许早停前至少完成的轮数。
 
     """
 
@@ -103,6 +119,21 @@ def run_splitfed_experiment(
                 "probe_loaders are required for diagnostics."
             )
 
+    if min_rounds < 1:
+
+        raise ValueError(
+            "min_rounds must be >= 1."
+        )
+
+    convergence_tracker = None
+
+    if patience is not None:
+
+        convergence_tracker = ConvergenceTracker(
+            patience=patience,
+            min_delta=min_delta,
+        )
+
     # =====================================
     # 2. 初始化日志管理器
     # =====================================
@@ -113,6 +144,8 @@ def run_splitfed_experiment(
     )
 
     history = []
+
+    converged = False
 
     # =====================================
     # 3. 执行多轮训练
@@ -176,6 +209,28 @@ def run_splitfed_experiment(
         })
 
         # -----------------------------
+        # 收敛早停
+        # -----------------------------
+
+        if (
+            convergence_tracker is not None
+            and result["training"] is not None
+        ):
+
+            should_stop = convergence_tracker.update(
+                result["training"]["mean_loss"]
+            )
+
+            if (
+                should_stop
+                and round_index >= min_rounds
+            ):
+
+                converged = True
+
+                break
+
+        # -----------------------------
         # 判断是否停止
         # -----------------------------
 
@@ -202,6 +257,25 @@ def run_splitfed_experiment(
         "stopped_at_round": history[-1]["round"],
 
         "stopped_at_stage": history[-1]["stopped_at"],
+
+        "converged": converged,
+
+        "best_loss": (
+            convergence_tracker.best_loss
+            if (
+                convergence_tracker is not None
+                and math.isfinite(
+                    convergence_tracker.best_loss
+                )
+            )
+            else None
+        ),
+
+        "rounds_without_improvement": (
+            convergence_tracker.rounds_without_improvement
+            if convergence_tracker is not None
+            else None
+        ),
 
         "output_dir": str(Path(output_dir)),
     }

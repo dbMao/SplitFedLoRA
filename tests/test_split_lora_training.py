@@ -81,7 +81,7 @@ def test_real_transformer_lora_split_learning():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     client, server = build_split_models(config)

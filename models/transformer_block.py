@@ -223,12 +223,17 @@ class FeedForwardNetwork(nn.Module):
     def __init__(
         self,
         hidden_dim: int,
-        dropout: float = 0.0
+        dropout: float = 0.0,
+        ffn_hidden_dim: int | None = None
     ):
 
         super().__init__()
 
-        intermediate_dim = hidden_dim * 4
+        intermediate_dim = (
+            ffn_hidden_dim
+            if ffn_hidden_dim is not None
+            else hidden_dim * 4
+        )
 
         self.network = nn.Sequential(
 
@@ -288,7 +293,8 @@ class TransformerBlock(nn.Module):
         lora_rank: int = 4,
         lora_alpha: float = 8.0,
         lora_dropout: float = 0.0,
-        dropout: float = 0.0
+        dropout: float = 0.0,
+        ffn_hidden_dim: int | None = None
     ):
 
         super().__init__()
@@ -322,7 +328,8 @@ class TransformerBlock(nn.Module):
 
         self.ffn = FeedForwardNetwork(
             hidden_dim=hidden_dim,
-            dropout=dropout
+            dropout=dropout,
+            ffn_hidden_dim=ffn_hidden_dim
         )
 
         # ----------------------------------

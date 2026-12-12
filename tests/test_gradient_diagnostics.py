@@ -32,7 +32,7 @@ def test_server_lora_gradient_probe():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     config["data"]["num_clients"] = 2
@@ -227,7 +227,7 @@ def test_gradient_probe_rejects_mismatched_loaders():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     clients, server = build_federated_models(config)

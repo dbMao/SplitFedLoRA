@@ -39,6 +39,9 @@ def build_split_models(config):
 
     dropout = model_config["dropout"]
 
+    # None 表示使用 hidden_dim * 4
+    ffn_hidden_dim = model_config.get("ffn_hidden_dim")
+
     lora_rank = lora_config["rank"]
     lora_alpha = lora_config["alpha"]
     lora_dropout = lora_config["dropout"]
@@ -73,6 +76,7 @@ def build_split_models(config):
             lora_alpha=lora_alpha,
             lora_dropout=lora_dropout,
             dropout=dropout,
+            ffn_hidden_dim=ffn_hidden_dim,
         )
 
         client_blocks.append(block)
@@ -99,6 +103,7 @@ def build_split_models(config):
             lora_alpha=lora_alpha,
             lora_dropout=lora_dropout,
             dropout=dropout,
+            ffn_hidden_dim=ffn_hidden_dim,
         )
 
         server_blocks.append(block)

@@ -260,6 +260,9 @@ def load_study_metadata(input_root):
 
     num_rounds = int(metadata["num_rounds"])
 
+    # 启用收敛早停时，实验可能不会跑满 num_rounds
+    early_stopping = metadata.get("patience") is not None
+
     if not alphas or not seeds:
         raise ValueError(
             "异构程度列表和随机种子列表不能为空。"
@@ -280,7 +283,12 @@ def load_study_metadata(input_root):
             "num_rounds 必须大于等于 1。"
         )
 
-    return sorted(alphas), sorted(seeds), num_rounds
+    return (
+        sorted(alphas),
+        sorted(seeds),
+        num_rounds,
+        early_stopping,
+    )
 
 
 # ============================================================
@@ -379,8 +387,14 @@ def read_single_experiment(
     alpha,
     seed,
     num_rounds,
+    allow_missing_rounds=False,
 ):
-    """读取一个 seed 的完整实验记录。"""
+    """
+    读取一个 seed 的实验记录。
+
+    allow_missing_rounds=True 时允许早停导致缺少末尾轮次，
+    但仍要求已记录的轮次从 1 开始连续。
+    """
 
     per_seed_rows = []
     aggregation_rows = []
@@ -503,9 +517,23 @@ def read_single_experiment(
                 **changes,
             })
 
-    expected_rounds = set(
-        range(1, num_rounds + 1)
-    )
+    if not seen_rounds:
+        raise ValueError(
+            f"实验不包含任何 Round：{file_path}"
+        )
+
+    if allow_missing_rounds:
+
+        # 只允许缺少末尾轮次，不允许中间出现空洞
+        expected_rounds = set(
+            range(1, max(seen_rounds) + 1)
+        )
+
+    else:
+
+        expected_rounds = set(
+            range(1, num_rounds + 1)
+        )
 
     missing_rounds = expected_rounds - seen_rounds
 
@@ -526,8 +554,16 @@ def read_single_experiment(
 # 7. 跨 Seed 统计
 # ============================================================
 
-def aggregate_metrics(rows, expected_seeds):
-    """按照 alpha、round、phase 对不同 seed 进行统计。"""
+def aggregate_metrics(
+    rows,
+    expected_seeds,
+    strict_seeds=True,
+):
+    """
+    按照 alpha、round、phase 对不同 seed 进行统计。
+
+    strict_seeds=False 时允许某些 seed 因早停缺少后续轮次。
+    """
 
     grouped = defaultdict(list)
 
@@ -552,7 +588,10 @@ def aggregate_metrics(rows, expected_seeds):
             for row in group
         }
 
-        if actual_seeds != set(expected_seeds):
+        if (
+            strict_seeds
+            and actual_seeds != set(expected_seeds)
+        ):
             raise ValueError(
                 f"统计分组缺少 Seed："
                 f"alpha={alpha}, round={round_id}, "
@@ -586,8 +625,16 @@ def aggregate_metrics(rows, expected_seeds):
     return results
 
 
-def aggregate_training_metrics(rows, expected_seeds):
-    """按照 alpha、round 对不同 seed 的训练损失进行统计。"""
+def aggregate_training_metrics(
+    rows,
+    expected_seeds,
+    strict_seeds=True,
+):
+    """
+    按照 alpha、round 对不同 seed 的训练损失进行统计。
+
+    strict_seeds=False 时允许某些 seed 因早停缺少后续轮次。
+    """
 
     grouped = defaultdict(list)
 
@@ -611,7 +658,10 @@ def aggregate_training_metrics(rows, expected_seeds):
             for row in group
         }
 
-        if actual_seeds != set(expected_seeds):
+        if (
+            strict_seeds
+            and actual_seeds != set(expected_seeds)
+        ):
             raise ValueError(
                 f"训练统计缺少 Seed："
                 f"alpha={alpha}, round={round_id}"
@@ -668,6 +718,7 @@ def save_summary_report(
     expected_alphas,
     expected_seeds,
     num_rounds,
+    early_stopping,
     per_seed_rows,
     aggregated_rows,
     aggregation_rows,
@@ -678,6 +729,7 @@ def save_summary_report(
         "heterogeneity_levels": expected_alphas,
         "seeds": expected_seeds,
         "num_rounds": num_rounds,
+        "early_stopping": early_stopping,
 
         "num_experiments": (
             len(expected_alphas) * len(expected_seeds)
@@ -720,15 +772,19 @@ def summarize_study(input_root):
     # 读取实验预期配置
     # ----------------------------------------
 
-    expected_alphas, expected_seeds, num_rounds = (
-        load_study_metadata(input_root)
-    )
+    (
+        expected_alphas,
+        expected_seeds,
+        num_rounds,
+        early_stopping,
+    ) = load_study_metadata(input_root)
 
     print("=" * 60)
     print("Starting heterogeneity study summarization.")
     print(f"Alpha levels : {expected_alphas}")
     print(f"Seeds        : {expected_seeds}")
     print(f"Rounds       : {num_rounds}")
+    print(f"Early stop   : {early_stopping}")
     print("=" * 60)
 
     # ----------------------------------------
@@ -767,6 +823,7 @@ def summarize_study(input_root):
             alpha=alpha,
             seed=seed,
             num_rounds=num_rounds,
+            allow_missing_rounds=early_stopping,
         )
 
         per_seed, aggregation, training = result
@@ -782,11 +839,13 @@ def summarize_study(input_root):
     aggregated_rows = aggregate_metrics(
         per_seed_rows,
         expected_seeds,
+        strict_seeds=not early_stopping,
     )
 
     aggregated_training_rows = aggregate_training_metrics(
         training_rows,
         expected_seeds,
+        strict_seeds=not early_stopping,
     )
 
     # ----------------------------------------
@@ -901,6 +960,7 @@ def summarize_study(input_root):
         expected_alphas=expected_alphas,
         expected_seeds=expected_seeds,
         num_rounds=num_rounds,
+        early_stopping=early_stopping,
         per_seed_rows=per_seed_rows,
         aggregated_rows=aggregated_rows,
         aggregation_rows=aggregation_rows,
@@ -929,7 +989,7 @@ def main():
     parser.add_argument(
         "--input",
         type=str,
-        default="outputs/heterogeneity_pilot",
+        default="outputs/heterogeneity_study",
         help="实验结果根目录。",
     )
 

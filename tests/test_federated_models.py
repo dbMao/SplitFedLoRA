@@ -13,7 +13,7 @@ def test_build_federated_models():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     # 创建多个客户端和一个共享服务器
@@ -76,7 +76,7 @@ def test_federated_server_is_separate_from_clients():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_debug.yaml"
+        project_root / "configs" / "cpu_train.yaml"
     )
 
     clients, server = build_federated_models(config)

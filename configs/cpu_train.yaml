@@ -3,8 +3,11 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_cpu_debug
+  name: splitfedlora_cpu_train
   seed: 42
+
+  # 异构实验使用的随机种子列表
+  seeds: [42]
 
 
 # ==========================================
@@ -13,6 +16,9 @@ experiment:
 
 runtime:
   device: cpu
+
+  # CPU 线程数
+  threads: 4
 
   # 是否允许 CUDA 不可用时自动回退到 CPU
   # Debug 阶段明确使用 CPU，因此关闭
@@ -26,7 +32,7 @@ runtime:
 
   # 阶段性停止条件
   stop:
-    after_round: 3
+    after_round: 5
     after_phase: post_aggregation
 
 
@@ -36,7 +42,7 @@ runtime:
 
 data:
   # 客户端数量
-  num_clients: 2
+  num_clients: 3
 
   # 每个客户端的训练样本数量
   train_samples_per_client: 64
@@ -48,13 +54,16 @@ data:
   input_dim: 16
 
   # 序列长度
-  sequence_length: 8
+  sequence_length: 64
 
   # 分类类别数量
   num_classes: 3
 
   # 客户端特征分布异构程度 [0, 1]
   heterogeneity: 0.5
+
+  # 异构实验遍历的异构强度
+  heterogeneity_levels: [0.0, 0.5, 1.0]
 
   # 数据生成噪声标准差
   noise_std: 0.15
@@ -68,14 +77,17 @@ data:
 # ==========================================
 
 model:
-  hidden_dim: 16
+  hidden_dim: 128
 
-  num_heads: 2
-  num_layers: 2
+  num_heads: 4
+  num_layers: 4
+
+  # FFN 中间层维度（默认 hidden_dim * 4）
+  ffn_hidden_dim: 512
 
   # 客户端包含多少层 Transformer Block
   # 第二部分交给服务器
-  split_layer: 1
+  split_layer: 2
 
   dropout: 0.0
 
@@ -85,8 +97,8 @@ model:
 # ==========================================
 
 lora:
-  rank: 2
-  alpha: 4
+  rank: 4
+  alpha: 8
   dropout: 0.0
 
 
@@ -95,10 +107,13 @@ lora:
 # ==========================================
 
 training:
-  rounds: 3
+  rounds: 5
 
   local_epochs: 1
-  batch_size: 4
+  batch_size: 8
+
+  # 每个客户端每轮最多训练的 batch 数
+  max_batches_per_client: 4
 
   optimizer: sgd
   learning_rate: 0.01
@@ -135,6 +150,9 @@ diagnostics:
 
   # 每轮都进行诊断记录
   every_n_rounds: 1
+
+  # 诊断 Probe DataLoader 的 batch 大小
+  probe_batch_size: 16
 
   # 固定 Probe Dataset 的最大采样数量
   max_probe_samples_per_client: 32

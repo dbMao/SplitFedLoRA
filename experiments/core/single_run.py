@@ -196,6 +196,10 @@ def run_single_experiment(
     max_batches_per_client=None,
 
     save_raw_diagnostics=False,
+
+    patience=None,
+    min_delta=0.0,
+    min_rounds=1,
 ):
     """
     执行一次完整的 SplitFedLoRA 实验。
@@ -246,6 +250,16 @@ def run_single_experiment(
         save_raw_diagnostics:
             是否保存原始诊断 Tensor。
 
+        patience:
+            连续多少轮没有有效改善后提前停止。
+            None 表示不启用收敛早停。
+
+        min_delta:
+            判定为有效改善所需的最小损失下降量。
+
+        min_rounds:
+            允许早停前至少完成的轮数。
+
     Returns:
         本次实验的汇总信息和逐轮训练记录。
     """
@@ -283,7 +297,16 @@ def run_single_experiment(
     config["experiment"]["seed"] = seed
 
     # =====================================
-    # 5.1.1 解析训练超参数
+    # 5.1.1 CPU 线程数
+    # =====================================
+
+    threads = config.get("runtime", {}).get("threads")
+
+    if threads is not None:
+        torch.set_num_threads(int(threads))
+
+    # =====================================
+    # 5.1.2 解析训练超参数
     # =====================================
 
     training_config = config["training"]
@@ -487,6 +510,8 @@ def run_single_experiment(
 
         "device": str(device),
 
+        "threads": threads,
+
         "num_rounds": num_rounds,
 
         "train_batch_size": train_batch_size,
@@ -500,6 +525,12 @@ def run_single_experiment(
         "record_diagnostics": record_diagnostics,
 
         "save_raw_diagnostics": save_raw_diagnostics,
+
+        "patience": patience,
+
+        "min_delta": min_delta,
+
+        "min_rounds": min_rounds,
 
         "stop_after_round": stop_after_round,
 
@@ -557,6 +588,12 @@ def run_single_experiment(
         max_batches_per_client=max_batches_per_client,
 
         save_raw_diagnostics=save_raw_diagnostics,
+
+        patience=patience,
+
+        min_delta=min_delta,
+
+        min_rounds=min_rounds,
     )
 
     # =====================================
@@ -625,6 +662,14 @@ def run_single_experiment(
 
         "stopped_at_stage": (
             experiment_result["stopped_at_stage"]
+        ),
+
+        "converged": experiment_result["converged"],
+
+        "best_loss": experiment_result["best_loss"],
+
+        "rounds_without_improvement": (
+            experiment_result["rounds_without_improvement"]
         ),
 
         "output_dir": str(output_dir),

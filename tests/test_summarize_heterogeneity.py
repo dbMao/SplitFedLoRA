@@ -81,17 +81,37 @@ def write_experiment(root, alpha, seed, record):
         f.write(json.dumps(record) + "\n")
 
 
-def write_study_metadata(root, alphas, seeds, num_rounds):
+def write_study_metadata(
+    root,
+    alphas,
+    seeds,
+    num_rounds,
+    patience=None,
+):
     metadata = {
         "heterogeneity_levels": alphas,
         "seeds": seeds,
         "num_rounds": num_rounds,
     }
 
+    if patience is not None:
+        metadata["patience"] = patience
+
     (root / "study_metadata.json").write_text(
         json.dumps(metadata),
         encoding="utf-8",
     )
+
+
+def write_experiment_records(root, alpha, seed, records):
+    directory = root / f"alpha_{alpha}" / f"seed_{seed}"
+    directory.mkdir(parents=True)
+
+    file_path = directory / "diagnostics.jsonl"
+
+    with file_path.open("w", encoding="utf-8") as f:
+        for record in records:
+            f.write(json.dumps(record) + "\n")
 
 
 def test_matrix_off_diagonal_mean():
@@ -225,5 +245,81 @@ def test_summarize_study_no_diagnostics(tmp_path):
 
 def test_summarize_study_missing_metadata(tmp_path):
     with pytest.raises(FileNotFoundError):
+        summarize_study(tmp_path)
+
+
+def test_summarize_study_allows_early_stopped_runs(tmp_path):
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123, 456],
+        num_rounds=3,
+        patience=2,
+    )
+
+    write_experiment_records(
+        tmp_path,
+        alpha=0.0,
+        seed=123,
+        records=[
+            make_record(round_id=1),
+            make_record(round_id=2),
+        ],
+    )
+
+    write_experiment_records(
+        tmp_path,
+        alpha=0.0,
+        seed=456,
+        records=[
+            make_record(round_id=1),
+            make_record(round_id=2),
+            make_record(round_id=3),
+        ],
+    )
+
+    summarize_study(tmp_path)
+
+    with (
+        tmp_path / "aggregated_metrics.csv"
+    ).open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    # Round 1/2 两个 seed，Round 3 只有一个 seed
+    assert len(rows) == 9
+
+    by_round = {}
+
+    for row in rows:
+        by_round.setdefault(
+            int(row["round"]),
+            set(),
+        ).add(int(row["num_seeds"]))
+
+    assert by_round[1] == {2}
+    assert by_round[2] == {2}
+    assert by_round[3] == {1}
+
+
+def test_summarize_study_rejects_round_gaps(tmp_path):
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123],
+        num_rounds=3,
+        patience=2,
+    )
+
+    write_experiment_records(
+        tmp_path,
+        alpha=0.0,
+        seed=123,
+        records=[
+            make_record(round_id=1),
+            make_record(round_id=3),
+        ],
+    )
+
+    with pytest.raises(ValueError):
         summarize_study(tmp_path)
 

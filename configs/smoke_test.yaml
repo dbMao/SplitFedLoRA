@@ -3,7 +3,7 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_cpu_debug
+  name: splitfedlora_smoke_test
   seed: 42
 
 
