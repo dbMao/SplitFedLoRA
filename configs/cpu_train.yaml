@@ -3,7 +3,7 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_cifar10_cpu
+  name: splitfedlora_cpu_validation
   seed: 42
 
   seeds: [42, 666, 789]
@@ -25,7 +25,7 @@ runtime:
   precision: fp16
 
   stop:
-    after_round: 5
+    after_round: 20
     after_phase: post_aggregation
 
 
@@ -47,8 +47,11 @@ data:
   input_dim: 192
   sequence_length: 16
 
-  train_samples_per_client: 2000
+  train_samples_per_client: 1000
   probe_samples_per_client: 200
+
+  # CPU 验证时限制全局测试集大小，减少每轮评估耗时
+  test_samples: 2000
 
   heterogeneity: 0.5
   heterogeneity_levels: [0.0, 0.5, 1.0]
@@ -92,7 +95,7 @@ lora:
 # ==========================================
 
 training:
-  rounds: 5
+  rounds: 20
 
   local_epochs: 1
   batch_size: 32

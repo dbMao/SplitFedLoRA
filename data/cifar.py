@@ -624,6 +624,13 @@ def build_cifar_federated_datasets(config):
         test_y,
     ) = load_cifar_arrays(root, dataset_name)
 
+    test_cap = data_cfg.get("test_samples")
+
+    if test_cap is not None:
+
+        test_x = test_x[:test_cap]
+        test_y = test_y[:test_cap]
+
     patch_size = int(data_cfg["patch_size"])
 
     seed = int(config["experiment"]["seed"])

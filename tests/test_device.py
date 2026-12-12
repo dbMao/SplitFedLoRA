@@ -40,7 +40,7 @@ def test_cpu_autocast_context():
 def test_cuda_device_selection():
 
     config = load_config(
-        "configs/cifar10_gpu.yaml"
+        "configs/gpu_train.yaml"
     )
 
     if torch.cuda.is_available():

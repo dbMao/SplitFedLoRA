@@ -227,6 +227,7 @@ def test_build_cifar_bundle(monkeypatch):
             "sequence_length": 64,
             "train_samples_per_client": 40,
             "probe_samples_per_client": 10,
+            "test_samples": 20,
             "heterogeneity": 0.5,
             "dirichlet_alpha_min": 0.1,
             "dirichlet_alpha_max": 100.0,
@@ -240,7 +241,7 @@ def test_build_cifar_bundle(monkeypatch):
 
     assert len(bundle.clients) == 2
 
-    assert len(bundle.test_dataset) == 50
+    assert len(bundle.test_dataset) == 20
 
     for client in bundle.clients:
 
@@ -305,7 +306,7 @@ def test_load_cifar100_arrays(monkeypatch, tmp_path):
 def test_cifar_config_rejects_invalid_patch_size():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_cpu.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)
@@ -319,7 +320,7 @@ def test_cifar_config_rejects_invalid_patch_size():
 def test_cifar_config_rejects_wrong_class_count():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_cpu.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)

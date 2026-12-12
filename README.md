@@ -38,7 +38,7 @@ python -m experiments.run_heterogeneity
 
 | 参数 | 说明 |
 | --- | --- |
-| **--config PATH** | 使用其他配置文件，默认 **configs/cifar10_cpu.yaml** |
+| **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
 | **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
 
@@ -46,7 +46,7 @@ GPU 配置示例：
 
 ```bash
 python -m experiments.run_heterogeneity \
-    --config configs/cifar10_gpu.yaml \
+    --config configs/gpu_train.yaml \
     --output outputs/heterogeneity_gpu
 ```
 
@@ -140,17 +140,18 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 配置文件位于 **configs/**：
 
-- **configs/cifar10_cpu.yaml**：CIFAR-10 CPU 调试；
-- **configs/cifar10_gpu.yaml**：CIFAR-10 GPU 正式实验；
-- **configs/cifar100_gpu.yaml**：CIFAR-100 GPU 正式实验。
+- **configs/cpu_train.yaml**：CIFAR CPU 正式验证实验；
+- **configs/gpu_train.yaml**：GPU 大规模实验。
 
-表中默认值以 **cifar10_cpu.yaml** 为准。“生效”表示该字段当前会被训练流程读取；标记为“仅校验”的字段暂时不改变训练行为。
+通过 **data.dataset** 在 **cifar10** / **cifar100** 之间切换；没有单独的 CIFAR-100 配置文件。
+
+表中默认值以 **cpu_train.yaml** 为准。“生效”表示该字段当前会被训练流程读取；标记为“仅校验”的字段暂时不改变训练行为。
 
 ### experiment
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **name** | str | **splitfedlora_cifar10_cpu** | 实验名 | 仅校验 |
+| **name** | str | **splitfedlora_cpu_validation** | 实验名 | 仅校验 |
 | **seed** | int | **42** | 单次实验的随机种子 | 是 |
 | **seeds** | list[int] | **[42, 666, 789]** | 异构实验遍历的种子列表 | 是 |
 
@@ -163,7 +164,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **allow_fallback** | bool | **false** | CUDA 不可用时是否回退 CPU | 是 |
 | **mixed_precision** | bool | **false** | 是否启用混合精度 | 否 |
 | **precision** | str | **fp16** | **fp16** / **bf16** | 否 |
-| **stop.after_round** | int/null | **5** | 单次实验提前停止轮次 | 仅校验 |
+| **stop.after_round** | int/null | **20** | 单次实验提前停止轮次 | 仅校验 |
 | **stop.after_phase** | str/null | **post_aggregation** | **round_start** / **pre_aggregation** / **post_aggregation** | 仅校验 |
 
 ### data
@@ -177,8 +178,9 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **patch_size** | int | **8** | 图像 patch 边长，必须整除 32 | 是 |
 | **input_dim** | int | **192** | patch 展平维度，必须等于 **3 * patch_size^2** | 是 |
 | **sequence_length** | int | **16** | patch 数量，必须等于 **(32 / patch_size)^2** | 是 |
-| **train_samples_per_client** | int | **2000** | 每客户端最多使用的训练样本数 | 是 |
+| **train_samples_per_client** | int | **1000** | 每客户端最多使用的训练样本数 | 是 |
 | **probe_samples_per_client** | int | **200** | 每客户端预留的固定诊断样本数 | 是 |
+| **test_samples** | int/null | **2000** | 全局测试集最多使用多少张；null 表示使用完整测试集 | 是 |
 | **heterogeneity** | float | **0.5** | 单次实验的异构等级，范围 **[0,1]** | 是 |
 | **heterogeneity_levels** | list[float] | **[0.0, 0.5, 1.0]** | 异构实验遍历的等级列表 | 是 |
 | **dirichlet_alpha_min** | float | **0.1** | 异构等级 1 对应的 Dirichlet 浓度（强标签倾斜） | 是 |
@@ -209,7 +211,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **rounds** | int | **5** | 通信/训练轮数 | 是 |
+| **rounds** | int | **20** | 通信/训练轮数 | 是 |
 | **local_epochs** | int | **1** | 本地 epoch 数 | 仅校验 |
 | **batch_size** | int | **32** | 客户端训练 batch 大小 | 是 |
 | **max_batches_per_client** | int | **4** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
@@ -255,8 +257,8 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 ### GPU 配置差异
 
-- **cifar10_gpu.yaml**：**device: cuda**、**patch_size: 4**（**input_dim: 48**、**sequence_length: 64**）、5 客户端、每客户端 5000 训练样本、50 轮、batch 64。
-- **cifar100_gpu.yaml**：与 CIFAR-10 GPU 配置相同，但 **dataset: cifar100**、**num_classes: 100**、10 客户端。
+- **gpu_train.yaml**：**device: cuda**、**patch_size: 4**（**input_dim: 48**、**sequence_length: 64**）、10 客户端、每客户端 5000 训练样本、完整 1 万测试集、hidden 384 / 8 层、50 轮、batch 64。
+- CPU 验证配置使用 patch 8、3 客户端、每客户端 1000 样本、2000 测试样本、20 轮，适合在 CPU 上看趋势。
 - 切换数据集只需改 **data.dataset** 和 **data.num_classes**；**patch_size** 改变时，**input_dim** 与 **sequence_length** 必须同步修改。
 
 ---
