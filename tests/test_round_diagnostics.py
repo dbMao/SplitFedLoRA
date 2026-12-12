@@ -52,7 +52,7 @@ def test_round_diagnostics_integration():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config["data"]["num_clients"] = 2
@@ -218,7 +218,7 @@ def test_round_diagnostics_can_be_disabled():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config["data"]["num_clients"] = 2

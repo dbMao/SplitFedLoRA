@@ -3,8 +3,11 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_gpu_experiment
+  name: splitfedlora_test_cpu
   seed: 42
+
+  # 异构实验使用的随机种子列表
+  seeds: [42, 666, 789]
 
 
 # ==========================================
@@ -12,18 +15,25 @@ experiment:
 # ==========================================
 
 runtime:
-  device: cuda
+  device: cpu
 
+  # CPU 线程数
+  threads: 4
+
+  # 是否允许 CUDA 不可用时自动回退到 CPU
+  # Debug 阶段明确使用 CPU，因此关闭
   allow_fallback: false
 
-  mixed_precision: true
+  # 是否开启混合精度
+  mixed_precision: false
 
+  # 可选: fp16 / bf16
   precision: fp16
 
-  # null 表示不提前停止
+  # 阶段性停止条件
   stop:
-    after_round: null
-    after_phase: null
+    after_round: 20
+    after_phase: post_aggregation
 
 
 # ==========================================
@@ -31,19 +41,39 @@ runtime:
 # ==========================================
 
 data:
-  num_clients: 10
+  # 临时 synthetic 测试数据；正式实验使用 CIFAR
+  dataset: synthetic
 
-  train_samples_per_client: 1000
-  probe_samples_per_client: 256
+  # 客户端数量
+  num_clients: 3
 
-  input_dim: 128
+  # 每个客户端的训练样本数量
+  train_samples_per_client: 64
+
+  # 每个客户端固定诊断样本数量
+  probe_samples_per_client: 32
+
+  # 输入特征维度
+  input_dim: 16
+
+  # 序列长度
   sequence_length: 64
-  num_classes: 5
 
+  # 分类类别数量
+  num_classes: 3
+
+  # 客户端特征分布异构程度 [0, 1]
   heterogeneity: 0.5
 
+  # 异构实验遍历的异构强度
+  heterogeneity_levels: [0.0, 0.5, 1.0]
+
+  # 数据生成噪声标准差
   noise_std: 0.15
+
+  # 客户端特征偏移的基础尺度
   shift_scale: 1.0
+
 
 # ==========================================
 # Model Configuration
@@ -52,12 +82,17 @@ data:
 model:
   hidden_dim: 256
 
-  num_heads: 8
-  num_layers: 8
+  num_heads: 4
+  num_layers: 6
 
-  split_layer: 4
+  # FFN 中间层维度（默认 hidden_dim * 4）
+  ffn_hidden_dim: 1024
 
-  dropout: 0.1
+  # 客户端包含多少层 Transformer Block
+  # 第二部分交给服务器
+  split_layer: 3
+
+  dropout: 0.0
 
 
 # ==========================================
@@ -66,8 +101,8 @@ model:
 
 lora:
   rank: 8
-  alpha: 16
-  dropout: 0.05
+  alpha: 8
+  dropout: 0.0
 
 
 # ==========================================
@@ -75,10 +110,13 @@ lora:
 # ==========================================
 
 training:
-  rounds: 50
+  rounds: 20
 
   local_epochs: 1
-  batch_size: 32
+  batch_size: 8
+
+  # 每个客户端每轮最多训练的 batch 数
+  max_batches_per_client: 8
 
   optimizer: sgd
   learning_rate: 0.01
@@ -102,6 +140,7 @@ training:
 aggregation:
   method: fedavg
 
+  # 每隔多少轮进行一次客户端 LoRA 聚合
   interval: 1
 
 
@@ -117,12 +156,16 @@ diagnostics:
   optimizer_state: true
   adaptation: true
 
+  # 每轮都进行诊断记录
   every_n_rounds: 1
 
+  # 诊断 Probe DataLoader 的 batch 大小
   probe_batch_size: 16
 
-  max_probe_samples_per_client: 256
+  # 固定 Probe Dataset 的最大采样数量
+  max_probe_samples_per_client: 32
 
+  # 是否保存原始诊断 Tensor
   save_raw: false
 
 

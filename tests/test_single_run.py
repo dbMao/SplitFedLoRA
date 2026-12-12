@@ -17,7 +17,7 @@ def test_single_experiment(tmp_path):
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     # =====================================
@@ -116,7 +116,7 @@ def test_optimizer_is_built_from_config():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     training = config["training"]

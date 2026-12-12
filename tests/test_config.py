@@ -16,8 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "filename",
     [
-        "cpu_train.yaml",
-        "gpu_train.yaml"
+        "test_cpu.yaml",
+        "cifar10_cpu.yaml",
+        "cifar10_gpu.yaml",
+        "cifar100_gpu.yaml",
     ]
 )
 def test_config_loading(filename):
@@ -39,10 +41,10 @@ def test_config_loading(filename):
     )
 
 
-def test_cpu_train_config():
+def test_synthetic_test_config():
 
     config = load_config(
-        ROOT / "configs" / "cpu_train.yaml"
+        ROOT / "configs" / "test_cpu.yaml"
     )
 
     assert config["runtime"]["device"] == "cpu"
@@ -81,10 +83,10 @@ def test_cpu_train_config():
     assert config["runtime"]["stop"]["after_round"] == 20
 
 
-def test_gpu_config():
+def test_cifar10_gpu_config():
 
     config = load_config(
-        ROOT / "configs" / "gpu_train.yaml"
+        ROOT / "configs" / "cifar10_gpu.yaml"
     )
 
     assert config["runtime"]["device"] == "cuda"
@@ -93,11 +95,30 @@ def test_gpu_config():
 
     assert config["model"]["hidden_dim"] == 256
 
+    assert config["data"]["dataset"] == "cifar10"
+    assert config["data"]["num_classes"] == 10
+    assert config["data"]["patch_size"] == 4
+    assert config["data"]["input_dim"] == 48
+    assert config["data"]["sequence_length"] == 64
+
+
+def test_cifar100_gpu_config():
+
+    config = load_config(
+        ROOT / "configs" / "cifar100_gpu.yaml"
+    )
+
+    assert config["data"]["dataset"] == "cifar100"
+    assert config["data"]["num_classes"] == 100
+    assert config["data"]["patch_size"] == 4
+    assert config["data"]["input_dim"] == 48
+    assert config["data"]["sequence_length"] == 64
+
 
 def test_invalid_model_config():
 
     config = load_config(
-        ROOT / "configs" / "cpu_train.yaml"
+        ROOT / "configs" / "test_cpu.yaml"
     )
 
     config = deepcopy(config)
@@ -113,7 +134,7 @@ def test_invalid_model_config():
 def test_invalid_aggregation_stop():
 
     config = load_config(
-        ROOT / "configs" / "cpu_train.yaml"
+        ROOT / "configs" / "test_cpu.yaml"
     )
 
     config = deepcopy(config)

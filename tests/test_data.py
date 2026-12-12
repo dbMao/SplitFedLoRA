@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def get_test_config():
 
     return load_config(
-        ROOT / "configs" / "cpu_train.yaml"
+        ROOT / "configs" / "test_cpu.yaml"
     )
 
 

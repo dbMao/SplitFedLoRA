@@ -37,7 +37,7 @@ def test_federated_split_training_round():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     num_clients = config["data"]["num_clients"]
@@ -205,7 +205,7 @@ def test_federated_split_rejects_mismatched_inputs():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     clients, server = build_federated_models(config)

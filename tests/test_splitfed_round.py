@@ -35,7 +35,7 @@ def test_complete_splitfed_round():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     # 本测试使用两个客户端

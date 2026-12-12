@@ -11,7 +11,7 @@ from utils.device import (
 def test_cpu_device():
 
     config = load_config(
-        "configs/cpu_train.yaml"
+        "configs/test_cpu.yaml"
     )
 
     device = resolve_device(config)
@@ -22,7 +22,7 @@ def test_cpu_device():
 def test_cpu_autocast_context():
 
     config = load_config(
-        "configs/cpu_train.yaml"
+        "configs/test_cpu.yaml"
     )
 
     device = resolve_device(config)
@@ -42,7 +42,7 @@ def test_cpu_autocast_context():
 def test_cuda_device_selection():
 
     config = load_config(
-        "configs/gpu_train.yaml"
+        "configs/cifar10_gpu.yaml"
     )
 
     if torch.cuda.is_available():

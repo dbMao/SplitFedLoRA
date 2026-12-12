@@ -210,9 +210,21 @@ def validate_config(config: dict[str, Any]) -> None:
     _check_int(data, "num_clients", minimum=2)
     _check_int(data, "train_samples_per_client")
     _check_int(data, "probe_samples_per_client")
-    _check_int(data, "input_dim")
-    _check_int(data, "sequence_length")
-    _check_int(data, "num_classes", minimum=2)
+
+    dataset_name = data.get(
+        "dataset",
+        "synthetic",
+    )
+
+    if dataset_name not in (
+        "synthetic",
+        "cifar10",
+        "cifar100",
+    ):
+        raise ConfigError(
+            "data.dataset must be synthetic, "
+            "cifar10 or cifar100."
+        )
 
     _check_number(
         data,
@@ -239,17 +251,106 @@ def validate_config(config: dict[str, Any]) -> None:
                 "data.heterogeneity_levels must be a non-empty "
                 "list of numbers in [0, 1]."
             )
-    _check_number(
-        data,
-        "noise_std",
-        minimum=0.0
-    )
 
-    _check_number(
-        data,
-        "shift_scale",
-        minimum=0.0
-    )
+    if dataset_name == "synthetic":
+
+        _check_int(data, "input_dim")
+        _check_int(data, "sequence_length")
+        _check_int(data, "num_classes", minimum=2)
+
+        _check_number(
+            data,
+            "noise_std",
+            minimum=0.0
+        )
+
+        _check_number(
+            data,
+            "shift_scale",
+            minimum=0.0
+        )
+
+    else:
+
+        root = data.get("root")
+
+        if not isinstance(root, str) or not root:
+            raise ConfigError(
+                "data.root must be a non-empty string "
+                "for CIFAR datasets."
+            )
+
+        patch_size = _check_int(data, "patch_size")
+
+        if 32 % patch_size != 0:
+            raise ConfigError(
+                "data.patch_size must divide 32."
+            )
+
+        input_dim = _check_int(data, "input_dim")
+
+        sequence_length = _check_int(
+            data,
+            "sequence_length"
+        )
+
+        num_classes = _check_int(
+            data,
+            "num_classes",
+            minimum=2
+        )
+
+        expected_input_dim = 3 * patch_size * patch_size
+
+        expected_sequence_length = (
+            32 // patch_size
+        ) ** 2
+
+        if input_dim != expected_input_dim:
+            raise ConfigError(
+                "data.input_dim must equal "
+                f"3 * patch_size^2 = {expected_input_dim}."
+            )
+
+        if sequence_length != expected_sequence_length:
+            raise ConfigError(
+                "data.sequence_length must equal "
+                f"(32 / patch_size)^2 = "
+                f"{expected_sequence_length}."
+            )
+
+        expected_classes = (
+            10 if dataset_name == "cifar10" else 100
+        )
+
+        if num_classes != expected_classes:
+            raise ConfigError(
+                f"{dataset_name} must use "
+                f"num_classes={expected_classes}."
+            )
+
+        alpha_min = _check_number(
+            data,
+            "dirichlet_alpha_min",
+            minimum=1e-12
+        )
+
+        alpha_max = _check_number(
+            data,
+            "dirichlet_alpha_max",
+            minimum=1e-12
+        )
+
+        if alpha_min > alpha_max:
+            raise ConfigError(
+                "data.dirichlet_alpha_min must not "
+                "exceed data.dirichlet_alpha_max."
+            )
+
+        if not isinstance(data.get("augment"), bool):
+            raise ConfigError(
+                "data.augment must be a boolean."
+            )
     # --------------------------------------
     # 5. Model
     # --------------------------------------
@@ -288,6 +389,22 @@ def validate_config(config: dict[str, Any]) -> None:
         minimum=0.0,
         maximum=1.0
     )
+
+    use_positional_embedding = model.get(
+        "use_positional_embedding"
+    )
+
+    if (
+        use_positional_embedding is not None
+        and not isinstance(
+            use_positional_embedding,
+            bool,
+        )
+    ):
+        raise ConfigError(
+            "model.use_positional_embedding must be "
+            "a boolean."
+        )
 
     # --------------------------------------
     # 6. LoRA

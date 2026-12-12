@@ -17,7 +17,7 @@ def test_heterogeneity_study(tmp_path):
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     # 本测试只运行一组非常小的实验

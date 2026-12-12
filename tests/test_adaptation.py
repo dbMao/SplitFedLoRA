@@ -35,7 +35,7 @@ def test_aggregation_effect_on_representation_and_gradient():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config["data"]["num_clients"] = 2

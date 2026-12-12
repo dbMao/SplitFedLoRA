@@ -1,64 +1,64 @@
-from dataclasses import dataclass
-
 import torch
 
-from data.synthetic import (
-    generate_class_prototypes,
-    generate_client_shifts,
-    generate_synthetic_samples
+from data.bundle import (
+    ClientDataBundle,
+    FederatedDataBundle,
 )
 
 from data.dataset import SequenceClassificationDataset
 
 
-@dataclass
-class ClientDataBundle:
-    """
-    单个客户端的数据集合。
-
-    train_dataset:
-        用于正常训练。
-
-    probe_dataset:
-        用于固定机制诊断。
-    """
-
-    client_id: int
-
-    train_dataset: SequenceClassificationDataset
-
-    probe_dataset: SequenceClassificationDataset
-
-
-@dataclass
-class FederatedDataBundle:
-    """
-    整个联邦实验的数据集合。
-    """
-
-    clients: list[ClientDataBundle]
-
-    class_prototypes: torch.Tensor
-
-    client_shifts: torch.Tensor
-
-
-def build_federated_datasets(
-    config: dict
-) -> FederatedDataBundle:
+def build_federated_datasets(config):
     """
     根据配置构建整个联邦数据集。
+
+    data.dataset 支持：
+
+        cifar10
+        cifar100
+        synthetic（临时保留，供测试使用）
     """
+
+    data_cfg = config["data"]
+
+    dataset_name = data_cfg.get(
+        "dataset",
+        "synthetic",
+    )
+
+    if dataset_name in ("cifar10", "cifar100"):
+
+        from data.cifar import (
+            build_cifar_federated_datasets,
+        )
+
+        return build_cifar_federated_datasets(config)
+
+    if dataset_name == "synthetic":
+
+        return _build_synthetic_datasets(config)
+
+    raise ValueError(
+        f"Unsupported dataset: {dataset_name}"
+    )
+
+
+def _build_synthetic_datasets(config):
+    """
+    合成数据后端（临时保留，供单元测试使用）。
+    """
+
+    from data.synthetic import (
+        generate_class_prototypes,
+        generate_client_shifts,
+        generate_synthetic_samples,
+    )
 
     data_cfg = config["data"]
 
     seed = config["experiment"]["seed"]
 
     num_clients = data_cfg["num_clients"]
-
-    # --------------------------------------
-    # 1. 读取数据参数
-    # --------------------------------------
 
     train_samples = (
         data_cfg["train_samples_per_client"]
@@ -80,27 +80,15 @@ def build_federated_datasets(
 
     shift_scale = data_cfg["shift_scale"]
 
-    # --------------------------------------
-    # 2. 创建共享随机种子
-    # --------------------------------------
-
     prototype_generator = torch.Generator()
 
     prototype_generator.manual_seed(seed)
 
-    # --------------------------------------
-    # 3. 生成全局类别原型
-    # --------------------------------------
-
     class_prototypes = generate_class_prototypes(
         num_classes=num_classes,
         input_dim=input_dim,
-        generator=prototype_generator
+        generator=prototype_generator,
     )
-
-    # --------------------------------------
-    # 4. 生成客户端特征偏移
-    # --------------------------------------
 
     shift_generator = torch.Generator()
 
@@ -111,25 +99,14 @@ def build_federated_datasets(
         input_dim=input_dim,
         heterogeneity=heterogeneity,
         shift_scale=shift_scale,
-        generator=shift_generator
+        generator=shift_generator,
     )
-
-    # --------------------------------------
-    # 5. 分别生成各客户端的数据
-    # --------------------------------------
 
     clients = []
 
     for client_id in range(num_clients):
 
-        # 获取当前客户端的偏移
-        client_shift = client_shifts[
-            client_id
-        ]
-
-        # ==================================
-        # 生成训练集
-        # ==================================
+        client_shift = client_shifts[client_id]
 
         train_generator = torch.Generator()
 
@@ -145,17 +122,13 @@ def build_federated_datasets(
             class_prototypes=class_prototypes,
             client_shift=client_shift,
             noise_std=noise_std,
-            generator=train_generator
+            generator=train_generator,
         )
 
         train_dataset = SequenceClassificationDataset(
             train_x,
-            train_y
+            train_y,
         )
-
-        # ==================================
-        # 生成固定 Probe Dataset
-        # ==================================
 
         probe_generator = torch.Generator()
 
@@ -171,32 +144,26 @@ def build_federated_datasets(
             class_prototypes=class_prototypes,
             client_shift=client_shift,
             noise_std=noise_std,
-            generator=probe_generator
+            generator=probe_generator,
         )
 
         probe_dataset = SequenceClassificationDataset(
             probe_x,
-            probe_y
+            probe_y,
         )
 
-        # ==================================
-        # 封装客户端数据
-        # ==================================
-
-        client_bundle = ClientDataBundle(
-            client_id=client_id,
-            train_dataset=train_dataset,
-            probe_dataset=probe_dataset
+        clients.append(
+            ClientDataBundle(
+                client_id=client_id,
+                train_dataset=train_dataset,
+                probe_dataset=probe_dataset,
+            )
         )
-
-        clients.append(client_bundle)
-
-    # --------------------------------------
-    # 6. 返回完整联邦数据集合
-    # --------------------------------------
 
     return FederatedDataBundle(
         clients=clients,
+        test_dataset=None,
+        dataset_name="synthetic",
         class_prototypes=class_prototypes,
-        client_shifts=client_shifts
+        client_shifts=client_shifts,
     )
