@@ -414,8 +414,8 @@ def main(argv=None):
     parser.add_argument(
         "--config",
         type=Path,
-        default=project_root / "configs" / "cifar10_cpu.yaml",
-        help="基础实验配置（默认 configs/cifar10_cpu.yaml）。",
+        default=project_root / "configs" / "cpu_train.yaml",
+        help="基础实验配置（默认 configs/cpu_train.yaml）。",
     )
 
     parser.add_argument(

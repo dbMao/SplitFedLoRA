@@ -3,7 +3,7 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_cifar10_gpu
+  name: splitfedlora_gpu_large
   seed: 42
 
   seeds: [42, 666, 789]
@@ -37,7 +37,7 @@ data:
   # 下载/解压目录；相对路径按项目根目录解析
   root: data/cifar
 
-  num_clients: 5
+  num_clients: 10
 
   num_classes: 10
 
@@ -66,14 +66,14 @@ data:
 # ==========================================
 
 model:
-  hidden_dim: 256
+  hidden_dim: 384
 
   num_heads: 8
-  num_layers: 6
+  num_layers: 8
 
-  ffn_hidden_dim: 1024
+  ffn_hidden_dim: 1536
 
-  split_layer: 3
+  split_layer: 4
 
   dropout: 0.1
 

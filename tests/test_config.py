@@ -18,9 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "filename",
     [
-        "cifar10_cpu.yaml",
-        "cifar10_gpu.yaml",
-        "cifar100_gpu.yaml",
+        "cpu_train.yaml",
+        "gpu_train.yaml",
     ]
 )
 def test_config_loading(filename):
@@ -42,10 +41,10 @@ def test_config_loading(filename):
     )
 
 
-def test_cifar10_cpu_config():
+def test_cpu_config():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_cpu.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     assert config["runtime"]["device"] == "cpu"
@@ -57,6 +56,9 @@ def test_cifar10_cpu_config():
     assert config["data"]["input_dim"] == 192
     assert config["data"]["sequence_length"] == 16
     assert config["data"]["num_classes"] == 10
+    assert config["data"]["train_samples_per_client"] == 1000
+    assert config["data"]["probe_samples_per_client"] == 200
+    assert config["data"]["test_samples"] == 2000
 
     assert config["model"]["hidden_dim"] == 256
     assert config["model"]["ffn_hidden_dim"] == 1024
@@ -68,7 +70,7 @@ def test_cifar10_cpu_config():
     assert config["lora"]["alpha"] == 8
 
     assert config["training"]["optimizer"] == "sgd"
-    assert config["training"]["rounds"] == 5
+    assert config["training"]["rounds"] == 20
     assert config["training"]["batch_size"] == 32
     assert config["training"]["max_batches_per_client"] == 4
 
@@ -81,7 +83,7 @@ def test_cifar10_cpu_config():
 
     assert config["aggregation"]["interval"] == 1
 
-    assert config["runtime"]["stop"]["after_round"] == 5
+    assert config["runtime"]["stop"]["after_round"] == 20
 
 
 def test_toy_config_is_valid():
@@ -89,42 +91,47 @@ def test_toy_config_is_valid():
     validate_config(make_toy_config())
 
 
-def test_cifar10_gpu_config():
+def test_gpu_config():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_gpu.yaml"
+        ROOT / "configs" / "gpu_train.yaml"
     )
 
     assert config["runtime"]["device"] == "cuda"
 
     assert config["runtime"]["mixed_precision"] is True
 
-    assert config["model"]["hidden_dim"] == 256
+    assert config["model"]["hidden_dim"] == 384
+    assert config["model"]["num_layers"] == 8
+    assert config["model"]["split_layer"] == 4
 
     assert config["data"]["dataset"] == "cifar10"
+    assert config["data"]["num_clients"] == 10
     assert config["data"]["num_classes"] == 10
     assert config["data"]["patch_size"] == 4
     assert config["data"]["input_dim"] == 48
     assert config["data"]["sequence_length"] == 64
+    assert config["training"]["rounds"] == 50
 
 
-def test_cifar100_gpu_config():
+def test_dataset_switch_to_cifar100():
 
     config = load_config(
-        ROOT / "configs" / "cifar100_gpu.yaml"
+        ROOT / "configs" / "gpu_train.yaml"
     )
 
-    assert config["data"]["dataset"] == "cifar100"
-    assert config["data"]["num_classes"] == 100
-    assert config["data"]["patch_size"] == 4
-    assert config["data"]["input_dim"] == 48
-    assert config["data"]["sequence_length"] == 64
+    config = deepcopy(config)
+
+    config["data"]["dataset"] = "cifar100"
+    config["data"]["num_classes"] = 100
+
+    validate_config(config)
 
 
 def test_invalid_model_config():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_cpu.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)
@@ -140,7 +147,7 @@ def test_invalid_model_config():
 def test_invalid_aggregation_stop():
 
     config = load_config(
-        ROOT / "configs" / "cifar10_cpu.yaml"
+        ROOT / "configs" / "cpu_train.yaml"
     )
 
     config = deepcopy(config)

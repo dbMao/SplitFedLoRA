@@ -325,6 +325,16 @@ def validate_config(config: dict[str, Any]) -> None:
             "data.augment must be a boolean."
         )
 
+    test_samples = data.get("test_samples")
+
+    if test_samples is not None:
+
+        if type(test_samples) is not int or test_samples < 1:
+            raise ConfigError(
+                "data.test_samples must be a positive "
+                "integer or null."
+            )
+
     # --------------------------------------
     # 5. Model
     # --------------------------------------
