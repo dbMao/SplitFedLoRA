@@ -117,7 +117,7 @@
 
 ---
 
-## 2. 完整实验流程与命令行参数
+## 2. 完整实验流程
 
 训练、汇总、绘图命令都在项目根目录执行，统一使用 **python -m** 运行，避免包导入问题。环境准备阶段则先在外层目录创建虚拟环境。
 
@@ -154,35 +154,27 @@ pip install -r requirements.txt
 python -m experiments.run_heterogeneity
 ```
 
-- 默认读取 **configs/cpu_train.yaml**。
-- 默认创建 **output/heterogeneity_study** 存放结果
-- 重跑时加 **--overwrite** 覆盖上一次结果
+种子、异构档位、轮数、batch、学习率、早停等都在配置文件中设置，见第 1 节。只有以下情况需要额外加参数：
 
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| **--config PATH** | **configs/cpu_train.yaml** | 基础配置文件 |
-| **--output PATH** | **output.root/heterogeneity_study** | 覆盖输出目录 |
-| **--seeds INT...** | **experiment.seeds**，否则内置 5 个种子 | 随机种子列表 |
-| **--alphas FLOAT...** | **data.heterogeneity_levels**，否则内置 6 档 | 异构强度列表 |
-| **--rounds INT** | **training.rounds** | 训练轮数 |
-| **--train-batch-size INT** | **training.batch_size** | 训练 batch 大小 |
-| **--probe-batch-size INT** | **diagnostics.probe_batch_size**，否则 16 | 诊断 batch 大小 |
-| **--device {cpu,cuda,auto}** | **runtime.device** | 运行设备 |
-| **--client-lr FLOAT** | **training.learning_rate** | 客户端学习率 |
-| **--server-lr FLOAT** | **training.learning_rate** | 服务器学习率 |
-| **--max-batches-per-client INT** | **training.max_batches_per_client**，否则不限制 | 每客户端每轮最多 batch 数 |
-| **--patience INT** | **training.patience**，否则关闭 | 连续多少轮无改善后早停 |
-| **--min-delta FLOAT** | **training.min_delta**，否则 **0.0** | 有效改善的最小损失下降量 |
-| **--min-rounds INT** | **training.min_rounds**，否则 **1** | 早停前至少完成的轮数 |
-| **--save-raw-diagnostics** | **diagnostics.save_raw** | 强制保存原始诊断 Tensor |
-| **--no-save-raw-diagnostics** | **diagnostics.save_raw** | 强制不保存原始诊断 Tensor |
-| **--overwrite** | 关闭 | 输出目录非空时先删除 |
-| **-h, --help** | — | 查看帮助 |
+| 参数 | 说明 |
+| --- | --- |
+| **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
+| **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
+| **--overwrite** | 输出目录非空时先删除再运行 |
+
+
+GPU 配置示例：
+
+```bash
+python -m experiments.run_heterogeneity \
+    --config configs/gpu_train.yaml \
+    --output outputs/heterogeneity_gpu
+```
 
 训练产物：
 
 ```text
-output/heterogeneity_study
+outputs/heterogeneity_study
 ├── study_metadata.json          # 实验矩阵与超参数
 ├── study_summary.csv            # 每次实验的汇总
 └── alpha_x/seed_y/
@@ -202,17 +194,16 @@ output/heterogeneity_study
 python -m experiments.summarize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study**，汇总 CSV 写入该目录下的 **summary/**。
+默认读取 **outputs/heterogeneity_study**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向同一目录：
 
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| **--input PATH** | **outputs/heterogeneity_study** | 实验结果根目录 |
-| **-h, --help** | — | 查看帮助 |
+```bash
+python -m experiments.summarize_heterogeneity --input outputs/xxx
+```
 
 汇总产物：
 
 ```text
-output/summary/
+outputs/heterogeneity_study/summary/
 ├── per_seed_metrics.csv
 ├── aggregated_metrics.csv
 ├── aggregation_effects.csv
@@ -227,17 +218,17 @@ output/summary/
 python -m experiments.visualize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study/summary** 下的汇总 CSV，图表写入输入目录下的 **plots/**，同时生成 PNG 和 PDF。
+默认读取 **outputs/heterogeneity_study/summary**，图表写入 **outputs/heterogeneity_study/plots/**，同时生成 PNG 和 PDF。如果结果在别处：
 
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| **--input PATH** | **outputs/heterogeneity_study** | 实验结果根目录（程序读取其中的 summary/） |
+```bash
+python -m experiments.visualize_heterogeneity --input outputs/xxx
+```
 
 ---
 
 ## 3. 产出图解释
 
-只生成 4 张验证该假设所需的图。图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
+图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
 
 ### 图 1：01_activation_shift_vs_round
 
@@ -263,9 +254,4 @@ python -m experiments.visualize_heterogeneity
 - Y 轴：训练损失（跨 seed 均值 ± 标准差）。
 - 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
 
-### 如何用这 4 张图验证假设
 
-1. 图 1：聚合确实改变了激活分布，且 α 越大越明显；
-2. 图 2：这种改变是否传导为服务器梯度变化；
-3. 图 3：聚合是否打断了跨轮服务器更新轨迹；
-4. 图 4：上述机制是否对应更慢的收敛。
