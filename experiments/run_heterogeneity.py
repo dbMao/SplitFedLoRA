@@ -400,7 +400,7 @@ def run_heterogeneity_study(
 # 3. 主入口
 # =========================================
 
-def main():
+def main(argv=None):
 
     project_root = Path(__file__).resolve().parents[1]
 
@@ -560,7 +560,7 @@ def main():
         help="输出目录已存在时先删除再运行。",
     )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # =====================================
     # 1. 加载配置并解析参数
@@ -774,6 +774,8 @@ def main():
     print(
         f"Summary file: {result['summary_path']}"
     )
+
+    return output_root
 
 
 if __name__ == "__main__":

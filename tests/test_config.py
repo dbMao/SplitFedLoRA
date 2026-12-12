@@ -52,24 +52,24 @@ def test_cpu_train_config():
     assert config["data"]["sequence_length"] == 64
     assert config["data"]["heterogeneity_levels"] == [0.0, 0.5, 1.0]
 
-    assert config["model"]["hidden_dim"] == 128
-    assert config["model"]["ffn_hidden_dim"] == 512
+    assert config["model"]["hidden_dim"] == 256
+    assert config["model"]["ffn_hidden_dim"] == 1024
     assert config["model"]["num_heads"] == 4
-    assert config["model"]["num_layers"] == 4
-    assert config["model"]["split_layer"] == 2
+    assert config["model"]["num_layers"] == 6
+    assert config["model"]["split_layer"] == 3
 
-    assert config["lora"]["rank"] == 4
+    assert config["lora"]["rank"] == 8
     assert config["lora"]["alpha"] == 8
 
     assert config["training"]["optimizer"] == "sgd"
-    assert config["training"]["rounds"] == 5
+    assert config["training"]["rounds"] == 20
     assert config["training"]["batch_size"] == 8
-    assert config["training"]["max_batches_per_client"] == 4
+    assert config["training"]["max_batches_per_client"] == 8
     assert config["training"]["patience"] is None
     assert config["training"]["min_delta"] == 0.0
     assert config["training"]["min_rounds"] == 1
 
-    assert config["experiment"]["seeds"] == [42, 666]
+    assert config["experiment"]["seeds"] == [42, 666, 789]
 
     assert config["diagnostics"]["probe_batch_size"] == 16
     assert config["diagnostics"]["save_raw"] is False
@@ -78,7 +78,7 @@ def test_cpu_train_config():
 
     assert config["aggregation"]["interval"] == 1
 
-    assert config["runtime"]["stop"]["after_round"] == 5
+    assert config["runtime"]["stop"]["after_round"] == 20
 
 
 def test_gpu_config():

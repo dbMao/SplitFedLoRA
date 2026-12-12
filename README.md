@@ -147,7 +147,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | --- | --- | --- | --- | --- |
 | **name** | str | **splitfedlora_cpu_train** | 实验名 | 仅校验 |
 | **seed** | int | **42** | 单次实验的随机种子 | 是 |
-| **seeds** | list[int] | **[42]** | 异构实验遍历的种子列表 | 是 |
+| **seeds** | list[int] | **[42, 666, 789]** | 异构实验遍历的种子列表 | 是 |
 
 ### runtime
 
@@ -158,7 +158,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **allow_fallback** | bool | **false** | CUDA 不可用时是否回退 CPU | 是 |
 | **mixed_precision** | bool | **false** | 是否启用混合精度 | 否 |
 | **precision** | str | **fp16** | **fp16** / **bf16** | 否 |
-| **stop.after_round** | int/null | **5** | 单次实验提前停止轮次 | 仅校验 |
+| **stop.after_round** | int/null | **20** | 单次实验提前停止轮次 | 仅校验 |
 | **stop.after_phase** | str/null | **post_aggregation** | **round_start** / **pre_aggregation** / **post_aggregation** | 仅校验 |
 
 ### data
@@ -180,18 +180,18 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **hidden_dim** | int | **128** | Transformer 隐藏维度 | 是 |
+| **hidden_dim** | int | **256** | Transformer 隐藏维度 | 是 |
 | **num_heads** | int | **4** | 注意力头数，需整除 **hidden_dim** | 是 |
-| **num_layers** | int | **4** | Transformer Block 总层数 | 是 |
-| **ffn_hidden_dim** | int | **512** | FFN 中间维度，缺省为 **hidden_dim * 4** | 是 |
-| **split_layer** | int | **2** | 客户端持有的层数，需满足 **1 <= split_layer < num_layers** | 是 |
+| **num_layers** | int | **6** | Transformer Block 总层数 | 是 |
+| **ffn_hidden_dim** | int | **1024** | FFN 中间维度，缺省为 **hidden_dim * 4** | 是 |
+| **split_layer** | int | **3** | 客户端持有的层数，需满足 **1 <= split_layer < num_layers** | 是 |
 | **dropout** | float | **0.0** | Transformer dropout | 是 |
 
 ### lora
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **rank** | int | **4** | LoRA 秩，不得超过 **hidden_dim** | 是 |
+| **rank** | int | **8** | LoRA 秩，不得超过 **hidden_dim** | 是 |
 | **alpha** | float | **8** | LoRA 缩放系数 | 是 |
 | **dropout** | float | **0.0** | LoRA 分支 dropout | 是 |
 
@@ -199,10 +199,10 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **rounds** | int | **5** | 通信/训练轮数 | 是 |
+| **rounds** | int | **20** | 通信/训练轮数 | 是 |
 | **local_epochs** | int | **1** | 本地 epoch 数 | 仅校验 |
 | **batch_size** | int | **8** | 客户端训练 batch 大小 | 是 |
-| **max_batches_per_client** | int | **4** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
+| **max_batches_per_client** | int | **8** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
 | **optimizer** | str | **sgd** | **sgd** / **adam** / **adamw** | 是 |
 | **learning_rate** | float | **0.01** | 客户端与服务器学习率 | 是 |
 | **weight_decay** | float | **0.01** | 权重衰减 | 是 |

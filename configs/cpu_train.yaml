@@ -7,7 +7,7 @@ experiment:
   seed: 42
 
   # 异构实验使用的随机种子列表
-  seeds: [42,666]
+  seeds: [42, 666, 789]
 
 
 # ==========================================
@@ -32,7 +32,7 @@ runtime:
 
   # 阶段性停止条件
   stop:
-    after_round: 5
+    after_round: 20
     after_phase: post_aggregation
 
 
@@ -77,17 +77,17 @@ data:
 # ==========================================
 
 model:
-  hidden_dim: 128
+  hidden_dim: 256
 
   num_heads: 4
-  num_layers: 4
+  num_layers: 6
 
   # FFN 中间层维度（默认 hidden_dim * 4）
-  ffn_hidden_dim: 512
+  ffn_hidden_dim: 1024
 
   # 客户端包含多少层 Transformer Block
   # 第二部分交给服务器
-  split_layer: 2
+  split_layer: 3
 
   dropout: 0.0
 
@@ -97,7 +97,7 @@ model:
 # ==========================================
 
 lora:
-  rank: 4
+  rank: 8
   alpha: 8
   dropout: 0.0
 
@@ -107,13 +107,13 @@ lora:
 # ==========================================
 
 training:
-  rounds: 5
+  rounds: 20
 
   local_epochs: 1
   batch_size: 8
 
   # 每个客户端每轮最多训练的 batch 数
-  max_batches_per_client: 4
+  max_batches_per_client: 8
 
   optimizer: sgd
   learning_rate: 0.01
