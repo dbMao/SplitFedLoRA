@@ -1,6 +1,139 @@
 # SplitFedLoRA 使用说明
 
-## 1. 配置文件字段说明
+## 1. 完整实验流程
+
+### 运行前准备
+
+需要 Python 3.10 及以上。首次使用先安装依赖：
+
+```bash
+# 在包含 SplitFedLoRA 的最外层目录执行：
+
+# Windows (Git Bash)
+python -m venv .venv
+source .venv/Scripts/activate
+cd SplitFedLoRA
+pip install -r requirements.txt
+
+# Windows (PowerShell)
+ python -m venv .venv
+ .venv\Scripts\Activate.ps1
+ cd SplitFedLoRA
+ pip install -r requirements.txt
+
+# macOS / Linux
+ python3 -m venv .venv
+ source .venv/bin/activate
+ cd SplitFedLoRA
+ pip install -r requirements.txt
+```
+
+### 第 1 步：训练
+
+```bash
+python -m experiments.run_heterogeneity
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
+| **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
+| **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
+
+GPU 配置示例：
+
+```bash
+python -m experiments.run_heterogeneity \
+    --config configs/gpu_train.yaml \
+    --output outputs/heterogeneity_gpu
+```
+
+训练产物(整个outputs都会自动创建)：
+给汇总脚本用的
+
+```text
+outputs/heterogeneity_study
+├── study_metadata.json          # 实验矩阵与超参数
+├── study_summary.csv            # 每次实验的汇总
+└── alpha_x/seed_y/               
+    ├── config.yaml              
+    ├── metadata.json            
+    ├── initial_model_state.pt
+    ├── final_checkpoint.pt
+    ├── metrics.csv
+    ├── diagnostics.jsonl
+    ├── run_summary.json
+    └── raw/                     # save_raw=true 时存在
+```
+
+### 第 2 步：汇总
+
+```bash
+python -m experiments.summarize_heterogeneity
+```
+
+默认读取 **outputs/heterogeneity_study**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向该目录即可，例如训练时输出到了outputs/test：
+
+```bash
+python -m experiments.summarize_heterogeneity --input outputs/test
+```
+
+汇总产物(给绘图脚本用的)：
+
+```text
+outputs/heterogeneity_study/summary/
+├── per_seed_metrics.csv
+├── aggregated_metrics.csv
+├── aggregation_effects.csv
+├── per_seed_training_metrics.csv
+├── aggregated_training_metrics.csv
+└── summary_report.json
+```
+
+### 第 3 步：绘图
+
+```bash
+python -m experiments.visualize_heterogeneity
+```
+
+默认读取 **outputs/heterogeneity_study/summary**，图表输出到**outputs/heterogeneity_study/plots/**，同时生成 PNG 和 PDF。
+若汇总输出目录被修改了，同样用 **--input** 指向 该目录：
+
+```bash
+python -m experiments.visualize_heterogeneity --input outputs/xxx
+```
+
+---
+
+## 3. 产出图解释
+
+图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
+
+### 图 1：01_activation_shift_vs_round
+
+- 左子图：mean_shift，聚合前后客户端表示均值的 L2 变化。
+- 右子图：covariance_shift，聚合前后协方差矩阵的 Frobenius 变化。
+- 含义：聚合改变激活分布的程度，是服务器与客户端失配的直接来源。α 越大，偏移通常越大。
+
+### 图 2：02_server_gradient_change_vs_round
+
+- 左子图：gradient_direction_similarity，聚合前后服务器 LoRA 梯度的余弦相似度。
+- 右子图：gradient_shift，聚合前后梯度的 L2 变化。
+- 含义：聚合边界上服务器梯度被改变多少。方向相似度越接近 1、shift 越小，说明聚合对服务器梯度的扰动越弱。
+
+### 图 3：03_trajectory_stability_vs_round
+
+- 左子图：post_to_next_pre_similarity，上一轮聚合后梯度与下一轮训练后梯度的余弦相似度。
+- 右子图：server_update_similarity，相邻两轮服务器参数更新方向的余弦相似度。
+- 含义：跨轮服务器轨迹是否稳定。值越低，说明聚合后服务器更新轨迹被改变得越明显。
+- 旧实验输出没有轨迹字段时，这张图会自动跳过。
+
+### 图 4：04_training_loss_vs_round
+
+- Y 轴：训练损失（跨 seed 均值 ± 标准差）。
+- 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
+
+## 2. 配置文件字段说明
 
 配置文件位于 **configs/**：
 
@@ -116,142 +249,3 @@
 **gpu_train.yaml** 主要差异：**device: cuda**、**num_clients: 10**、**train_samples_per_client: 1000**、**hidden_dim: 256**、**num_layers: 8**、**split_layer: 4**、**rounds: 50**、**batch_size: 32**。它没有配置 **seeds** 和 **heterogeneity_levels**，因此异构实验会回退到内置的 5 个种子 × 6 档异构强度。
 
 ---
-
-## 2. 完整实验流程
-
-训练、汇总、绘图命令都在项目根目录执行，统一使用 **python -m** 运行，避免包导入问题。环境准备阶段则先在外层目录创建虚拟环境。
-
-### 运行前准备
-
-需要 Python 3.10 及以上。首次使用先安装依赖：
-
-```bash
-# 在包含 SplitFedLoRA 的最外层目录执行：
-
-# Windows (Git Bash)
-python -m venv .venv
-source .venv/Scripts/activate
-cd SplitFedLoRA
-pip install -r requirements.txt
-
-# Windows (PowerShell)
-# python -m venv .venv
-# .venv\Scripts\Activate.ps1
-# cd SplitFedLoRA
-# pip install -r requirements.txt
-
-# macOS / Linux
-# python3 -m venv .venv
-# source .venv/bin/activate
-# cd SplitFedLoRA
-# pip install -r requirements.txt
-```
-
-
-### 第 1 步：训练
-
-```bash
-python -m experiments.run_heterogeneity
-```
-
-种子、异构档位、轮数、batch、学习率、早停等都在配置文件中设置，见第 1 节。只有以下情况需要额外加参数：
-
-| 参数 | 说明 |
-| --- | --- |
-| **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
-| **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
-| **--overwrite** | 输出目录非空时先删除再运行 |
-
-
-GPU 配置示例：
-
-```bash
-python -m experiments.run_heterogeneity \
-    --config configs/gpu_train.yaml \
-    --output outputs/heterogeneity_gpu
-```
-
-训练产物：
-
-```text
-outputs/heterogeneity_study
-├── study_metadata.json          # 实验矩阵与超参数
-├── study_summary.csv            # 每次实验的汇总
-└── alpha_x/seed_y/
-    ├── config.yaml              
-    ├── metadata.json            
-    ├── initial_model_state.pt
-    ├── final_checkpoint.pt
-    ├── metrics.csv
-    ├── diagnostics.jsonl
-    ├── run_summary.json
-    └── raw/                     # save_raw=true 时存在
-```
-
-### 第 2 步：汇总
-
-```bash
-python -m experiments.summarize_heterogeneity
-```
-
-默认读取 **outputs/heterogeneity_study**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向同一目录：
-
-```bash
-python -m experiments.summarize_heterogeneity --input outputs/xxx
-```
-
-汇总产物：
-
-```text
-outputs/heterogeneity_study/summary/
-├── per_seed_metrics.csv
-├── aggregated_metrics.csv
-├── aggregation_effects.csv
-├── per_seed_training_metrics.csv
-├── aggregated_training_metrics.csv
-└── summary_report.json
-```
-
-### 第 3 步：绘图
-
-```bash
-python -m experiments.visualize_heterogeneity
-```
-
-默认读取 **outputs/heterogeneity_study/summary**，图表写入 **outputs/heterogeneity_study/plots/**，同时生成 PNG 和 PDF。如果结果在别处：
-
-```bash
-python -m experiments.visualize_heterogeneity --input outputs/xxx
-```
-
----
-
-## 3. 产出图解释
-
-图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
-
-### 图 1：01_activation_shift_vs_round
-
-- 左子图：mean_shift，聚合前后客户端表示均值的 L2 变化。
-- 右子图：covariance_shift，聚合前后协方差矩阵的 Frobenius 变化。
-- 含义：聚合改变激活分布的程度，是服务器与客户端失配的直接来源。α 越大，偏移通常越大。
-
-### 图 2：02_server_gradient_change_vs_round
-
-- 左子图：gradient_direction_similarity，聚合前后服务器 LoRA 梯度的余弦相似度。
-- 右子图：gradient_shift，聚合前后梯度的 L2 变化。
-- 含义：聚合边界上服务器梯度被改变多少。方向相似度越接近 1、shift 越小，说明聚合对服务器梯度的扰动越弱。
-
-### 图 3：03_trajectory_stability_vs_round
-
-- 左子图：post_to_next_pre_similarity，上一轮聚合后梯度与下一轮训练后梯度的余弦相似度。
-- 右子图：server_update_similarity，相邻两轮服务器参数更新方向的余弦相似度。
-- 含义：跨轮服务器轨迹是否稳定。值越低，说明聚合后服务器更新轨迹被改变得越明显。
-- 旧实验输出没有轨迹字段时，这张图会自动跳过。
-
-### 图 4：04_training_loss_vs_round
-
-- Y 轴：训练损失（跨 seed 均值 ± 标准差）。
-- 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
-
-
