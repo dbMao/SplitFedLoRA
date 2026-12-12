@@ -1,12 +1,12 @@
-from pathlib import Path
 
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from utils.config import load_config
 from models.factory import build_federated_models
 from algorithms.federated_split import train_federated_round
+
+from tests.helpers import make_toy_config
 
 
 def parameters_changed(model, old_parameters):
@@ -34,11 +34,7 @@ def test_federated_split_training_round():
     # 1. 加载配置
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     num_clients = config["data"]["num_clients"]
     input_dim = config["data"]["input_dim"]
@@ -202,11 +198,7 @@ def test_federated_split_training_round():
 
 def test_federated_split_rejects_mismatched_inputs():
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     clients, server = build_federated_models(config)
 

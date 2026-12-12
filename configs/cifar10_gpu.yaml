@@ -3,8 +3,10 @@
 # ==========================================
 
 experiment:
-  name: splitfedlora_gpu_experiment
+  name: splitfedlora_cifar10_gpu
   seed: 42
+
+  seeds: [42, 666, 789]
 
 
 # ==========================================
@@ -20,7 +22,6 @@ runtime:
 
   precision: fp16
 
-  # null 表示不提前停止
   stop:
     after_round: null
     after_phase: null
@@ -31,19 +32,34 @@ runtime:
 # ==========================================
 
 data:
-  num_clients: 10
+  dataset: cifar10
 
-  train_samples_per_client: 1000
-  probe_samples_per_client: 256
+  # 下载/解压目录；相对路径按项目根目录解析
+  root: data/cifar
 
-  input_dim: 128
+  num_clients: 5
+
+  num_classes: 10
+
+  # 32x32 图像切成 4x4 patch：
+  # sequence_length = (32/4)^2 = 64
+  # input_dim = 3 * 4^2 = 48
+  patch_size: 4
+  input_dim: 48
   sequence_length: 64
-  num_classes: 5
 
+  # 每客户端最多使用多少训练样本 / 预留多少固定 probe 样本
+  train_samples_per_client: 5000
+  probe_samples_per_client: 500
+
+  # 异构等级 [0, 1] 映射到 Dirichlet 浓度
   heterogeneity: 0.5
+  heterogeneity_levels: [0.0, 0.5, 1.0]
+  dirichlet_alpha_min: 0.1
+  dirichlet_alpha_max: 100.0
 
-  noise_std: 0.15
-  shift_scale: 1.0
+  augment: true
+
 
 # ==========================================
 # Model Configuration
@@ -53,11 +69,15 @@ model:
   hidden_dim: 256
 
   num_heads: 8
-  num_layers: 8
+  num_layers: 6
 
-  split_layer: 4
+  ffn_hidden_dim: 1024
+
+  split_layer: 3
 
   dropout: 0.1
+
+  use_positional_embedding: true
 
 
 # ==========================================
@@ -78,7 +98,9 @@ training:
   rounds: 50
 
   local_epochs: 1
-  batch_size: 32
+  batch_size: 64
+
+  max_batches_per_client: 8
 
   optimizer: sgd
   learning_rate: 0.01
@@ -89,7 +111,6 @@ training:
 
   gradient_clip_norm: 1.0
 
-  # 收敛早停：patience 为 null 表示关闭
   patience: null
   min_delta: 0.0
   min_rounds: 1
@@ -119,9 +140,9 @@ diagnostics:
 
   every_n_rounds: 1
 
-  probe_batch_size: 16
+  probe_batch_size: 64
 
-  max_probe_samples_per_client: 256
+  max_probe_samples_per_client: 500
 
   save_raw: false
 

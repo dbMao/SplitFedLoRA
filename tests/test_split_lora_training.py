@@ -1,12 +1,12 @@
-from pathlib import Path
 
 import torch
 import torch.nn as nn
 
-from utils.config import load_config
 from models.factory import build_split_models
 from models.lora import LoRALinear
 from algorithms.split_learning import split_learning_step
+
+from tests.helpers import make_toy_config
 
 
 def collect_lora_factors(model):
@@ -78,11 +78,7 @@ def test_real_transformer_lora_split_learning():
     # 1. 加载配置并创建真实双端模型
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     client, server = build_split_models(config)
 

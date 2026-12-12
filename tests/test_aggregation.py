@@ -2,9 +2,10 @@ import pytest
 import torch
 
 from models.factory import build_federated_models
-from utils.config import load_config
 
 from algorithms.aggregation import aggregate_client_models
+
+from tests.helpers import make_toy_config
 
 
 def get_parameters(model, trainable_only=False):
@@ -27,13 +28,8 @@ def test_weighted_fedavg():
     # 1. 创建两个客户端
     # =====================================
 
-    from pathlib import Path
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     # 此测试需要两个客户端
     config["data"]["num_clients"] = 2

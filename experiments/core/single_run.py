@@ -424,6 +424,17 @@ def run_single_experiment(
             probe_loader
         )
 
+    test_loader = None
+
+    if federated_data.test_dataset is not None:
+
+        test_loader = DataLoader(
+            federated_data.test_dataset,
+            batch_size=probe_batch_size,
+            shuffle=False,
+            num_workers=0,
+        )
+
     # =====================================
     # 5.6 重置模型初始化随机种子
     # =====================================
@@ -538,11 +549,15 @@ def run_single_experiment(
 
         "num_clients": num_clients,
 
-        "heterogeneity": config["data"]["heterogeneity"],
+        "dataset": federated_data.dataset_name,
 
-        "client_shifts": to_serializable(
-            federated_data.client_shifts
+        "test_samples": (
+            len(federated_data.test_dataset)
+            if federated_data.test_dataset is not None
+            else 0
         ),
+
+        "heterogeneity": config["data"]["heterogeneity"],
 
         "torch_version": torch.__version__,
 
@@ -594,6 +609,8 @@ def run_single_experiment(
         min_delta=min_delta,
 
         min_rounds=min_rounds,
+
+        test_loader=test_loader,
     )
 
     # =====================================

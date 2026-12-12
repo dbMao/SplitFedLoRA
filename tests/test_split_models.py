@@ -41,6 +41,35 @@ def test_client_server_forward():
     assert logits.shape == (4, num_classes)
 
 
+def test_client_positional_embedding_is_optional():
+
+    client = ClientModel(
+        input_dim=16,
+        hidden_dim=16,
+        transformer_block=nn.Identity(),
+    )
+
+    assert client.position_embedding is None
+
+
+def test_client_positional_embedding_shape():
+
+    client = ClientModel(
+        input_dim=16,
+        hidden_dim=16,
+        transformer_block=nn.Identity(),
+        sequence_length=8,
+    )
+
+    assert client.position_embedding is not None
+
+    assert client.position_embedding.shape == (
+        1,
+        8,
+        16,
+    )
+
+
 def test_client_invalid_input_dimension():
 
     client = ClientModel(

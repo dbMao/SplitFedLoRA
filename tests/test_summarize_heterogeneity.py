@@ -43,6 +43,10 @@ def make_record(round_id=1):
         "training": {
             "mean_loss": 0.5,
         },
+        "evaluation": {
+            "test_loss": 0.4,
+            "test_accuracy": 0.9,
+        },
         "trajectory": {
             "server_update_norm": 0.01,
             "server_update_similarity": 0.9,
@@ -224,9 +228,16 @@ def test_summarize_study_outputs(tmp_path):
     with (
         tmp_path / "summary" / "per_seed_training_metrics.csv"
     ).open(encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        training_fieldnames = set(reader.fieldnames)
+        rows = list(reader)
 
     assert len(rows) == 2
+
+    assert {
+        "test_loss",
+        "test_accuracy",
+    } <= training_fieldnames
 
     with (
         tmp_path / "summary" / "aggregated_training_metrics.csv"
@@ -236,6 +247,10 @@ def test_summarize_study_outputs(tmp_path):
     assert len(rows) == 1
     assert int(rows[0]["num_seeds"]) == 2
     assert float(rows[0]["mean_loss_mean"]) == pytest.approx(0.5)
+
+    assert float(rows[0]["test_loss_mean"]) == pytest.approx(0.4)
+
+    assert float(rows[0]["test_accuracy_mean"]) == pytest.approx(0.9)
 
 def test_summarize_study_missing_directory(tmp_path):
     missing = tmp_path / "missing"

@@ -8,6 +8,8 @@ import torch.nn as nn
 from algorithms.splitfed import train_splitfed_round
 from metrics.convergence import ConvergenceTracker
 
+from metrics.evaluation import evaluate_splitfed
+
 from metrics.trajectory import (
     cosine_similarity,
     flatten_trainable_parameters,
@@ -67,6 +69,8 @@ def run_splitfed_experiment(
     patience=None,
     min_delta=0.0,
     min_rounds=1,
+
+    test_loader=None,
 ):
     """
     执行多轮 SplitFedLoRA 实验。
@@ -102,6 +106,9 @@ def run_splitfed_experiment(
 
         min_rounds:
             允许早停前至少完成的轮数。
+
+        test_loader:
+            全局测试集 DataLoader。为 None 时不评估。
 
     """
 
@@ -284,6 +291,27 @@ def run_splitfed_experiment(
         result["trajectory"] = trajectory
 
         # -----------------------------
+        # 全局测试集评估
+        # -----------------------------
+
+        evaluation = None
+
+        if (
+            test_loader is not None
+            and result["training"] is not None
+        ):
+
+            evaluation = evaluate_splitfed(
+                client=clients[0],
+                server=server,
+                loader=test_loader,
+                criterion=criterion,
+                device=device,
+            )
+
+        result["evaluation"] = evaluation
+
+        # -----------------------------
         # 保存当前 Round
         # -----------------------------
 
@@ -308,6 +336,8 @@ def run_splitfed_experiment(
             "aggregation": result["aggregation"],
 
             "trajectory": result["trajectory"],
+
+            "evaluation": result["evaluation"],
         })
 
         # -----------------------------
@@ -378,6 +408,8 @@ def run_splitfed_experiment(
             if convergence_tracker is not None
             else None
         ),
+
+        "evaluation": history[-1].get("evaluation"),
 
         "output_dir": str(Path(output_dir)),
     }

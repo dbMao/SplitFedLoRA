@@ -458,11 +458,17 @@ def read_single_experiment(
                 context,
             )
 
+            evaluation = record.get("evaluation") or {}
+
             training_rows.append({
                 "alpha": alpha,
                 "seed": seed,
                 "round": round_id,
                 "mean_loss": training_loss,
+                "test_loss": evaluation.get("test_loss"),
+                "test_accuracy": evaluation.get(
+                    "test_accuracy"
+                ),
             })
 
             # ----------------------------------------
@@ -688,7 +694,7 @@ def aggregate_training_metrics(
             for row in group
         ]
 
-        results.append({
+        result = {
             "alpha": alpha,
             "round": round_id,
             "num_seeds": len(values),
@@ -698,7 +704,34 @@ def aggregate_training_metrics(
                 if len(values) > 1
                 else 0.0
             ),
-        })
+        }
+
+        for metric in ("test_loss", "test_accuracy"):
+
+            metric_values = [
+                float(row[metric])
+                for row in group
+                if row.get(metric) not in (None, "")
+            ]
+
+            if metric_values:
+
+                result[f"{metric}_mean"] = mean(
+                    metric_values
+                )
+
+                result[f"{metric}_std"] = (
+                    stdev(metric_values)
+                    if len(metric_values) > 1
+                    else 0.0
+                )
+
+            else:
+
+                result[f"{metric}_mean"] = None
+                result[f"{metric}_std"] = None
+
+        results.append(result)
 
     return results
 
@@ -957,6 +990,8 @@ def summarize_study(input_root):
             "seed",
             "round",
             "mean_loss",
+            "test_loss",
+            "test_accuracy",
         ],
     )
 
@@ -969,6 +1004,10 @@ def summarize_study(input_root):
             "num_seeds",
             "mean_loss_mean",
             "mean_loss_std",
+            "test_loss_mean",
+            "test_loss_std",
+            "test_accuracy_mean",
+            "test_accuracy_std",
         ],
     )
 

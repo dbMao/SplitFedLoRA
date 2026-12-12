@@ -1,15 +1,15 @@
-from pathlib import Path
 
 import torch
 
 from torch.utils.data import DataLoader, TensorDataset
 
-from utils.config import load_config
 from models.factory import build_federated_models
 
 from diagnostics.representation import (
     probe_client_representations,
 )
+
+from tests.helpers import make_toy_config
 
 
 def clone_parameters(model):
@@ -28,11 +28,7 @@ def test_representation_probe():
     # 1. 加载配置
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 
@@ -235,11 +231,7 @@ def test_representation_probe():
 
 def test_representation_probe_rejects_empty_probe():
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
-    )
+    config = make_toy_config()
 
     clients, server = build_federated_models(config)
 

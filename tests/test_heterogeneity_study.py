@@ -1,24 +1,23 @@
 import csv
 import json
 
-from pathlib import Path
-
 import pytest
-
-from utils.config import load_config
 
 from experiments.run_heterogeneity import (
     run_heterogeneity_study,
 )
 
+from tests.helpers import make_toy_bundle, make_toy_config
 
-def test_heterogeneity_study(tmp_path):
 
-    project_root = Path(__file__).resolve().parents[1]
+def test_heterogeneity_study(tmp_path, monkeypatch):
 
-    config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+    monkeypatch.setattr(
+        "experiments.core.single_run.build_federated_datasets",
+        lambda config: make_toy_bundle(config),
     )
+
+    config = make_toy_config()
 
     # 本测试只运行一组非常小的实验
     output_root = tmp_path / "heterogeneity_test"
