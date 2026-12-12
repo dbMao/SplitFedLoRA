@@ -69,7 +69,7 @@ def test_cpu_train_config():
     assert config["training"]["min_delta"] == 0.0
     assert config["training"]["min_rounds"] == 1
 
-    assert config["experiment"]["seeds"] == [42]
+    assert config["experiment"]["seeds"] == [42, 666]
 
     assert config["diagnostics"]["probe_batch_size"] == 16
     assert config["diagnostics"]["save_raw"] is False

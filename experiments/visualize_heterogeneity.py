@@ -1,5 +1,6 @@
 import argparse
 import csv
+
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, stdev
@@ -12,29 +13,11 @@ import matplotlib.pyplot as plt
 
 
 # ============================================================
-# Configuration
-# ============================================================
-
-PHASES = [
-    "round_start",
-    "pre_aggregation",
-    "post_aggregation",
-]
-
-PHASE_LABELS = {
-    "round_start": "Round Start",
-    "pre_aggregation": "Pre-Aggregation",
-    "post_aggregation": "Post-Aggregation",
-}
-
-FINAL_PHASE = "post_aggregation"
-
-
-# ============================================================
 # CSV Utilities
 # ============================================================
 
 def read_csv(path):
+
     path = Path(path)
 
     if not path.exists():
@@ -47,6 +30,7 @@ def read_csv(path):
         newline="",
         encoding="utf-8-sig",
     ) as f:
+
         rows = list(csv.DictReader(f))
 
     if not rows:
@@ -58,6 +42,7 @@ def read_csv(path):
 
 
 def to_float(value):
+
     result = float(value)
 
     if not (
@@ -72,6 +57,7 @@ def to_float(value):
 
 
 def group_by(rows, keys):
+
     grouped = defaultdict(list)
 
     for row in rows:
@@ -82,6 +68,7 @@ def group_by(rows, keys):
 
 
 def mean_std(values):
+
     values = [float(v) for v in values]
 
     return (
@@ -91,8 +78,13 @@ def mean_std(values):
 
 
 def save_figure(fig, output_dir, filename):
+
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     png_path = output_dir / f"{filename}.png"
     pdf_path = output_dir / f"{filename}.pdf"
@@ -111,121 +103,162 @@ def save_figure(fig, output_dir, filename):
     plt.close(fig)
 
 
-def validate_aggregated_rows(rows, metrics):
-    required = {
-        "alpha",
-        "round",
-        "phase",
-        "num_seeds",
-    }
+def clear_previous_figures(output_dir):
 
-    for metric in metrics:
-        required.add(f"{metric}_mean")
-        required.add(f"{metric}_std")
+    output_dir = Path(output_dir)
 
-    for row in rows:
-        missing = required - row.keys()
+    if not output_dir.exists():
+        return
 
-        if missing:
-            raise ValueError(
-                f"Missing columns: {sorted(missing)}"
-            )
+    for pattern in ("*.png", "*.pdf"):
 
-        if int(row["num_seeds"]) < 1:
-            raise ValueError(
-                "num_seeds must be positive"
-            )
+        for path in output_dir.glob(pattern):
+            path.unlink()
 
-        for metric in metrics:
-            value = to_float(row[f"{metric}_mean"])
-            std = to_float(row[f"{metric}_std"])
 
-            if std < 0:
-                raise ValueError(
-                    f"Negative standard deviation: {metric}"
-                )
+def metric_available(rows, metric):
+
+    return any(
+        row.get(metric) not in (None, "")
+        for row in rows
+    )
 
 
 # ============================================================
-# Plot 1-4: Metric vs Heterogeneity
+# Plotting
 # ============================================================
 
-def plot_metric_vs_alpha(
+def plot_metric_panel(
+    ax,
     rows,
     metric,
     title,
     ylabel,
-    output_dir,
-    filename,
 ):
-    selected = [
-        row for row in rows
-        if row["phase"] == FINAL_PHASE
-    ]
 
-    if not selected:
-        raise ValueError(
-            f"No {FINAL_PHASE} records found"
+    grouped = group_by(rows, ["alpha", "round"])
+
+    alphas = sorted({
+        float(key[0])
+        for key in grouped
+    })
+
+    for alpha in alphas:
+
+        points = []
+
+        for (alpha_key, round_key), group in grouped.items():
+
+            if float(alpha_key) != alpha:
+                continue
+
+            values = [
+                to_float(row[metric])
+                for row in group
+                if row.get(metric) not in (None, "")
+            ]
+
+            if not values:
+                continue
+
+            avg, std = mean_std(values)
+
+            points.append(
+                (int(round_key), avg, std)
+            )
+
+        points.sort()
+
+        if not points:
+            continue
+
+        rounds = [point[0] for point in points]
+        values = [point[1] for point in points]
+        errors = [point[2] for point in points]
+
+        ax.plot(
+            rounds,
+            values,
+            marker="o",
+            markersize=4,
+            linewidth=1.8,
+            label=f"α={alpha:g}",
         )
 
-    # 每个 alpha 可能因早停在不同轮次结束。
-    # 取所有 alpha 都能到达的最大公共轮次，
-    # 保证横向比较时每个 alpha 都有数据点。
-    rounds_by_alpha = {}
-
-    for row in selected:
-
-        alpha = float(row["alpha"])
-
-        rounds_by_alpha[alpha] = max(
-            rounds_by_alpha.get(alpha, 0),
-            int(row["round"]),
+        ax.fill_between(
+            rounds,
+            [
+                value - error
+                for value, error in zip(values, errors)
+            ],
+            [
+                value + error
+                for value, error in zip(values, errors)
+            ],
+            alpha=0.15,
         )
 
-    final_round = min(rounds_by_alpha.values())
-
-    selected = [
-        row for row in selected
-        if int(row["round"]) == final_round
-    ]
-
-    selected.sort(
-        key=lambda row: float(row["alpha"])
-    )
-
-    alphas = [
-        float(row["alpha"]) for row in selected
-    ]
-
-    values = [
-        to_float(row[f"{metric}_mean"])
-        for row in selected
-    ]
-
-    errors = [
-        to_float(row[f"{metric}_std"])
-        for row in selected
-    ]
-
-    fig, ax = plt.subplots(figsize=(8, 5))
-
-    ax.errorbar(
-        alphas,
-        values,
-        yerr=errors,
-        marker="o",
-        markersize=6,
-        capsize=4,
-        linewidth=2,
-    )
-
-    ax.set_xlabel("Heterogeneity Level (α)")
+    ax.set_xlabel("Training Round")
     ax.set_ylabel(ylabel)
-    ax.set_title(
-        f"{title} (Round {final_round})"
+    ax.set_title(title)
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+
+def plot_effect_panels(
+    rows,
+    panel_specs,
+    suptitle,
+    filename,
+    output_dir,
+):
+    """
+    panel_specs: [(metric, title, ylabel), ...]
+    会自动跳过缺失的指标。
+    """
+
+    available_specs = [
+        spec for spec in panel_specs
+        if metric_available(rows, spec[0])
+    ]
+
+    if not available_specs:
+
+        print(
+            f"Skipping {filename}: required metrics "
+            f"not available; rerun training to generate them."
+        )
+
+        return False
+
+    fig, axes = plt.subplots(
+        1,
+        len(available_specs),
+        figsize=(6 * len(available_specs), 5),
+        squeeze=False,
     )
 
-    ax.grid(True, alpha=0.3)
+    axes = axes[0]
+
+    if len(available_specs) == 1:
+        axes = [axes]
+
+    for ax, (metric, title, ylabel) in zip(
+        axes,
+        available_specs,
+    ):
+
+        plot_metric_panel(
+            ax,
+            rows,
+            metric,
+            title,
+            ylabel,
+        )
+
+    fig.suptitle(suptitle)
+
+    fig.tight_layout()
 
     save_figure(
         fig,
@@ -233,451 +266,187 @@ def plot_metric_vs_alpha(
         filename,
     )
 
+    return True
 
-# ============================================================
-# Plot 5-6: Metric vs Training Round
-# ============================================================
 
-def plot_metric_vs_round(
+def plot_training_loss_vs_round(
     rows,
-    metric,
-    title,
-    ylabel,
     output_dir,
-    filename,
-    alpha,
 ):
-    selected = [
-        row for row in rows
-        if float(row["alpha"]) == float(alpha)
-    ]
 
-    if not selected:
-        raise ValueError(
-            f"No records found for alpha={alpha}"
-        )
+    grouped = group_by(rows, ["alpha"])
 
     fig, ax = plt.subplots(figsize=(9, 5))
 
-    for phase in PHASES:
+    for (alpha,), group in sorted(
+        grouped.items(),
+        key=lambda item: float(item[0][0]),
+    ):
 
-        phase_rows = [
-            row for row in selected
-            if row["phase"] == phase
-        ]
-
-        phase_rows.sort(
-            key=lambda row: int(row["round"])
+        group = sorted(
+            group,
+            key=lambda row: int(row["round"]),
         )
-
-        if not phase_rows:
-            continue
 
         rounds = [
             int(row["round"])
-            for row in phase_rows
+            for row in group
         ]
 
         values = [
-            to_float(row[f"{metric}_mean"])
-            for row in phase_rows
+            to_float(row["mean_loss_mean"])
+            for row in group
         ]
 
         errors = [
-            to_float(row[f"{metric}_std"])
-            for row in phase_rows
+            to_float(row["mean_loss_std"])
+            for row in group
         ]
 
         ax.plot(
             rounds,
             values,
             marker="o",
-            markersize=3,
+            markersize=4,
             linewidth=1.8,
-            label=PHASE_LABELS[phase],
+            label=f"α={float(alpha):g}",
         )
-
-        lower = [
-            value - error
-            for value, error in zip(values, errors)
-        ]
-
-        upper = [
-            value + error
-            for value, error in zip(values, errors)
-        ]
 
         ax.fill_between(
             rounds,
-            lower,
-            upper,
+            [
+                value - error
+                for value, error in zip(values, errors)
+            ],
+            [
+                value + error
+                for value, error in zip(values, errors)
+            ],
             alpha=0.15,
         )
 
     ax.set_xlabel("Training Round")
-    ax.set_ylabel(ylabel)
-
-    ax.set_title(
-        f"{title} (α={alpha})"
-    )
-
+    ax.set_ylabel("Training Loss")
+    ax.set_title("Training Loss over Rounds")
     ax.legend()
     ax.grid(True, alpha=0.3)
 
     save_figure(
         fig,
         output_dir,
-        filename,
+        "04_training_loss_vs_round",
     )
 
 
 # ============================================================
-# Plot 7: Aggregation Effects
+# Main Pipeline
 # ============================================================
 
-def aggregate_effects_by_seed(rows):
-    """
-    Step 1:
-        Average each metric over rounds within each seed.
-
-    Step 2:
-        Calculate mean/std across seeds.
-    """
-
-    seed_groups = group_by(
-        rows,
-        ["alpha", "seed"],
-    )
-
-    metrics = [
-        "mean_shift",
-        "covariance_shift",
-        "gradient_shift",
-        "gradient_direction_similarity",
-        "gradient_cosine_change",
-        "pairwise_mean_distance_change",
-        "pairwise_covariance_distance_change",
-    ]
-
-    per_seed = []
-
-    for (alpha, seed), group in seed_groups.items():
-
-        result = {
-            "alpha": float(alpha),
-            "seed": int(seed),
-        }
-
-        for metric in metrics:
-            result[metric] = mean([
-                to_float(row[metric])
-                for row in group
-            ])
-
-        per_seed.append(result)
-
-    alpha_groups = group_by(
-        per_seed,
-        ["alpha"],
-    )
-
-    summary = []
-
-    for (alpha,), group in sorted(
-        alpha_groups.items(),
-        key=lambda item: float(item[0][0]),
-    ):
-
-        result = {
-            "alpha": float(alpha),
-            "num_seeds": len(group),
-        }
-
-        for metric in metrics:
-
-            avg, std = mean_std([
-                row[metric] for row in group
-            ])
-
-            result[f"{metric}_mean"] = avg
-            result[f"{metric}_std"] = std
-
-        summary.append(result)
-
-    return summary
-
-
-def plot_aggregation_effects(
-    rows,
-    output_dir,
-):
-    summary = aggregate_effects_by_seed(rows)
-
-    metrics = [
-        (
-            "pairwise_mean_distance_change",
-            "Change in Mean Distance",
-            "07a_aggregation_mean_distance",
-        ),
-        (
-            "pairwise_covariance_distance_change",
-            "Change in Covariance Distance",
-            "07b_aggregation_covariance_distance",
-        ),
-        (
-            "gradient_cosine_change",
-            "Change in Gradient Cosine",
-            "07c_aggregation_gradient_cosine",
-        ),
-    ]
-
-    for metric, ylabel, filename in metrics:
-
-        alphas = [
-            row["alpha"] for row in summary
-        ]
-
-        values = [
-            row[f"{metric}_mean"]
-            for row in summary
-        ]
-
-        errors = [
-            row[f"{metric}_std"]
-            for row in summary
-        ]
-
-        fig, ax = plt.subplots(figsize=(8, 5))
-
-        ax.errorbar(
-            alphas,
-            values,
-            yerr=errors,
-            marker="o",
-            capsize=4,
-            linewidth=2,
-        )
-
-        ax.axhline(
-            0,
-            linestyle="--",
-            linewidth=1,
-        )
-
-        ax.set_xlabel("Heterogeneity Level (α)")
-        ax.set_ylabel(ylabel)
-        ax.set_title(ylabel + " after FedAvg")
-
-        ax.grid(True, alpha=0.3)
-
-        save_figure(
-            fig,
-            output_dir,
-            filename,
-        )
-
-
-# ============================================================
-# Plot 8: Training Loss
-# ============================================================
-
-def plot_training_loss(
-    rows,
-    output_dir,
-):
-    rounds_by_alpha = {}
-
-    for row in rows:
-
-        alpha = float(row["alpha"])
-
-        rounds_by_alpha[alpha] = max(
-            rounds_by_alpha.get(alpha, 0),
-            int(row["round"]),
-        )
-
-    final_round = min(rounds_by_alpha.values())
-
-    selected = [
-        row for row in rows
-        if int(row["round"]) == final_round
-    ]
-
-    selected.sort(
-        key=lambda row: float(row["alpha"])
-    )
-
-    alphas = [
-        float(row["alpha"])
-        for row in selected
-    ]
-
-    values = [
-        to_float(row["mean_loss_mean"])
-        for row in selected
-    ]
-
-    errors = [
-        to_float(row["mean_loss_std"])
-        for row in selected
-    ]
-
-    fig, ax = plt.subplots(figsize=(8, 5))
-
-    ax.errorbar(
-        alphas,
-        values,
-        yerr=errors,
-        marker="o",
-        capsize=4,
-        linewidth=2,
-    )
-
-    ax.set_xlabel("Heterogeneity Level (α)")
-    ax.set_ylabel("Training Loss")
-    ax.set_title(
-        f"Training Loss vs Heterogeneity (Round {final_round})"
-    )
-
-    ax.grid(True, alpha=0.3)
-
-    save_figure(
-        fig,
-        output_dir,
-        "08_training_loss_vs_alpha",
-    )
-
-
-# ============================================================
-# Main Visualization Pipeline
-# ============================================================
-
-def visualize_heterogeneity(input_root, alpha_for_timeseries=0.6):
+def visualize_heterogeneity(input_root):
 
     input_root = Path(input_root)
 
+    summary_dir = input_root / "summary"
+
     plots_dir = input_root / "plots"
 
-    # --------------------------------------------------------
-    # 1. Read and validate aggregated metrics first
-    # --------------------------------------------------------
-
-    aggregated = read_csv(
-        input_root / "aggregated_metrics.csv"
-    )
-
-    validate_aggregated_rows(
-        aggregated,
-        [
-            "mean_distance",
-            "covariance_distance",
-            "gradient_cosine",
-            "gradient_norm",
-            "gradient_consistency_error",
-        ],
-    )
-
-    # --------------------------------------------------------
-    # 2. Read remaining CSV files
-    # --------------------------------------------------------
-
     effects = read_csv(
-        input_root / "aggregation_effects.csv"
+        summary_dir / "aggregation_effects.csv"
     )
 
     training = read_csv(
-        input_root / "aggregated_training_metrics.csv"
+        summary_dir / "aggregated_training_metrics.csv"
     )
 
-    # --------------------------------------------------------
-    # 3. Plot 1-4
-    # --------------------------------------------------------
-
-    plot_specs = [
-        (
-            "mean_distance",
-            "Mean Representation Distance vs Heterogeneity",
-            "Mean Distance",
-            "01_mean_distance_vs_alpha",
-        ),
-        (
-            "covariance_distance",
-            "Covariance Distance vs Heterogeneity",
-            "Covariance Distance",
-            "02_covariance_distance_vs_alpha",
-        ),
-        (
-            "gradient_cosine",
-            "Gradient Direction Consistency vs Heterogeneity",
-            "Gradient Cosine Similarity",
-            "03_gradient_cosine_vs_alpha",
-        ),
-        (
-            "gradient_norm",
-            "Gradient Norm vs Heterogeneity",
-            "Gradient Norm",
-            "04_gradient_norm_vs_alpha",
-        ),
-    ]
-
-    for metric, title, ylabel, filename in plot_specs:
-
-        plot_metric_vs_alpha(
-            aggregated,
-            metric,
-            title,
-            ylabel,
-            plots_dir,
-            filename,
-        )
+    clear_previous_figures(plots_dir)
 
     # --------------------------------------------------------
-    # 4. Plot 5-6
+    # 1. Aggregation-induced activation distribution shift
     # --------------------------------------------------------
 
-    plot_metric_vs_round(
-        aggregated,
-        "gradient_cosine",
-        "Gradient Cosine Similarity over Training",
-        "Gradient Cosine Similarity",
-        plots_dir,
-        "05_gradient_cosine_vs_round",
-        alpha_for_timeseries,
-    )
-
-    plot_metric_vs_round(
-        aggregated,
-        "mean_distance",
-        "Representation Distance over Training",
-        "Mean Distance",
-        plots_dir,
-        "06_mean_distance_vs_round",
-        alpha_for_timeseries,
-    )
-
-    # --------------------------------------------------------
-    # 5. Plot 7
-    # --------------------------------------------------------
-
-    plot_aggregation_effects(
+    plot_effect_panels(
         effects,
+        [
+            (
+                "mean_shift",
+                "Activation Mean Shift after FedAvg",
+                "Mean Shift",
+            ),
+            (
+                "covariance_shift",
+                "Activation Covariance Shift after FedAvg",
+                "Covariance Shift",
+            ),
+        ],
+        "Activation Distribution Shift after FedAvg",
+        "01_activation_shift_vs_round",
         plots_dir,
     )
 
     # --------------------------------------------------------
-    # 6. Plot 8
+    # 2. Server gradient change at the aggregation boundary
     # --------------------------------------------------------
 
-    plot_training_loss(
+    plot_effect_panels(
+        effects,
+        [
+            (
+                "gradient_direction_similarity",
+                "Gradient Direction Similarity (Pre vs Post)",
+                "Cosine Similarity",
+            ),
+            (
+                "gradient_shift",
+                "Gradient L2 Shift (Pre vs Post)",
+                "Gradient L2 Shift",
+            ),
+        ],
+        "Server Gradient Change after FedAvg",
+        "02_server_gradient_change_vs_round",
+        plots_dir,
+    )
+
+    # --------------------------------------------------------
+    # 3. Cross-round trajectory stability
+    # --------------------------------------------------------
+
+    plot_effect_panels(
+        effects,
+        [
+            (
+                "post_to_next_pre_similarity",
+                "Post-Aggregation to Next Pre-Aggregation",
+                "Cosine Similarity",
+            ),
+            (
+                "server_update_similarity",
+                "Adjacent Server Update Direction",
+                "Cosine Similarity",
+            ),
+        ],
+        "Cross-Round Trajectory Stability",
+        "03_trajectory_stability_vs_round",
+        plots_dir,
+    )
+
+    # --------------------------------------------------------
+    # 4. Convergence speed
+    # --------------------------------------------------------
+
+    plot_training_loss_vs_round(
         training,
         plots_dir,
+    )
+
+    figure_count = len(
+        list(plots_dir.glob("*.png"))
     )
 
     print("=" * 55)
     print("Heterogeneity visualization completed.")
     print(f"Input directory: {input_root}")
     print(f"Output directory: {plots_dir}")
-    print("Generated figures: 10")
+    print(f"Generated figures: {figure_count}")
     print("Formats: PNG and PDF")
     print("=" * 55)
 
@@ -692,18 +461,9 @@ def main():
         default="outputs/heterogeneity_study",
     )
 
-    parser.add_argument(
-        "--timeseries-alpha",
-        type=float,
-        default=0.6,
-    )
-
     args = parser.parse_args()
 
-    visualize_heterogeneity(
-        args.input,
-        alpha_for_timeseries=args.timeseries_alpha,
-    )
+    visualize_heterogeneity(args.input)
 
 
 if __name__ == "__main__":

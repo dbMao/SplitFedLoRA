@@ -532,6 +532,8 @@ class ExperimentLogger:
 
             "aggregation": result.get("aggregation"),
 
+            "trajectory": result.get("trajectory"),
+
             "diagnostics": compact_diagnostics(
                 result.get("diagnostics")
             ),

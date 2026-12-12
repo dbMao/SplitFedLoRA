@@ -346,7 +346,7 @@ def run_heterogeneity_study(
     # =====================================
 
     summary_path = (
-        output_root / "pilot_summary.csv"
+        output_root / "study_summary.csv"
     )
 
     if all_results:

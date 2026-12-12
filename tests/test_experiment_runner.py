@@ -208,6 +208,35 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
         not in records[1]["diagnostics"]
     )
 
+    # =====================================
+    # 8. 检查跨轮轨迹指标
+    # =====================================
+
+    first_trajectory = result["history"][0]["trajectory"]
+
+    second_trajectory = result["history"][1]["trajectory"]
+
+    assert set(first_trajectory) == {
+        "server_update_norm",
+        "server_update_similarity",
+        "post_to_next_pre_similarity",
+    }
+
+    assert first_trajectory["server_update_norm"] >= 0.0
+
+    # 第 1 轮没有上一轮可比较
+    assert first_trajectory["server_update_similarity"] is None
+
+    assert first_trajectory["post_to_next_pre_similarity"] is None
+
+    # 第 2 轮可以和第 1 轮比较
+    assert second_trajectory["server_update_similarity"] is not None
+
+    assert (
+        second_trajectory["post_to_next_pre_similarity"]
+        is not None
+    )
+
 
 def test_experiment_runner_stops_at_round_start(tmp_path):
 
@@ -278,6 +307,14 @@ def test_experiment_runner_stops_at_round_start(tmp_path):
     assert result["stopped_at_stage"] == "round_start"
 
     assert result["history"][0]["training"] is None
+
+    trajectory = result["history"][0]["trajectory"]
+
+    assert trajectory["server_update_norm"] == 0.0
+
+    assert trajectory["server_update_similarity"] is None
+
+    assert trajectory["post_to_next_pre_similarity"] is None
 
 
 def make_convergence_setup():

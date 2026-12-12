@@ -119,7 +119,34 @@
 
 ## 2. 完整实验流程与命令行参数
 
-以下命令都在项目根目录执行。统一使用 **python -m** 运行，避免包导入问题。
+训练、汇总、绘图命令都在项目根目录执行，统一使用 **python -m** 运行，避免包导入问题。环境准备阶段则先在外层目录创建虚拟环境。
+
+### 运行前准备
+
+需要 Python 3.10 及以上。首次使用先安装依赖：
+
+```bash
+# 在包含 SplitFedLoRA 的最外层目录执行：
+
+# Windows (Git Bash)
+python -m venv .venv
+source .venv/Scripts/activate
+cd SplitFedLoRA
+pip install -r requirements.txt
+
+# Windows (PowerShell)
+# python -m venv .venv
+# .venv\Scripts\Activate.ps1
+# cd SplitFedLoRA
+# pip install -r requirements.txt
+
+# macOS / Linux
+# python3 -m venv .venv
+# source .venv/bin/activate
+# cd SplitFedLoRA
+# pip install -r requirements.txt
+```
+
 
 ### 第 1 步：训练
 
@@ -128,8 +155,8 @@ python -m experiments.run_heterogeneity
 ```
 
 - 默认读取 **configs/cpu_train.yaml**。
-- 默认输出目录为 **output.root** 下的 **heterogeneity_study**；默认配置下即 **outputs/heterogeneity_study**。
-- 同一目录重跑时加 **--overwrite**，或换一个 **--output**。
+- 默认创建 **output/heterogeneity_study** 存放结果
+- 重跑时加 **--overwrite** 覆盖上一次结果
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -155,12 +182,12 @@ python -m experiments.run_heterogeneity
 训练产物：
 
 ```text
-output/
+output/heterogeneity_study
 ├── study_metadata.json          # 实验矩阵与超参数
-├── pilot_summary.csv            # 每次实验的汇总
+├── study_summary.csv            # 每次实验的汇总
 └── alpha_x/seed_y/
-    ├── config.yaml
-    ├── metadata.json
+    ├── config.yaml              
+    ├── metadata.json            
     ├── initial_model_state.pt
     ├── final_checkpoint.pt
     ├── metrics.csv
@@ -175,7 +202,7 @@ output/
 python -m experiments.summarize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study**。
+默认读取 **outputs/heterogeneity_study**，汇总 CSV 写入该目录下的 **summary/**。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -185,7 +212,7 @@ python -m experiments.summarize_heterogeneity
 汇总产物：
 
 ```text
-output/
+output/summary/
 ├── per_seed_metrics.csv
 ├── aggregated_metrics.csv
 ├── aggregation_effects.csv
@@ -200,85 +227,45 @@ output/
 python -m experiments.visualize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study**，图表写入输入目录下的 **plots/**，同时生成 PNG 和 PDF。
+默认读取 **outputs/heterogeneity_study/summary** 下的汇总 CSV，图表写入输入目录下的 **plots/**，同时生成 PNG 和 PDF。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| **--input PATH** | **outputs/heterogeneity_study** | 汇总结果根目录 |
-| **--timeseries-alpha FLOAT** | **0.6** | 图 5、图 6 使用的异构强度 |
-| **-h, --help** | — | 查看帮助 |
+| **--input PATH** | **outputs/heterogeneity_study** | 实验结果根目录（程序读取其中的 summary/） |
 
 ---
 
 ## 3. 产出图解释
 
-图中误差棒和阴影带表示跨随机种子的标准差。图 1–4、图 8 使用所有 α 都能到达的最大公共轮次；图 5–6 使用 **--timeseries-alpha** 指定的 α。
+只生成 4 张验证该假设所需的图。图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
 
-### 图 1：**01_mean_distance_vs_alpha**
+### 图 1：01_activation_shift_vs_round
 
-- X 轴：异构强度 α。
-- Y 轴：最终公共轮 **post_aggregation** 阶段，客户端中间表示均值之间的平均 L2 距离。
-- 含义：客户端表示整体差多远。α 越大，客户端偏移越强，距离通常越大。
+- 左子图：mean_shift，聚合前后客户端表示均值的 L2 变化。
+- 右子图：covariance_shift，聚合前后协方差矩阵的 Frobenius 变化。
+- 含义：聚合改变激活分布的程度，是服务器与客户端失配的直接来源。α 越大，偏移通常越大。
 
-### 图 2：**02_covariance_distance_vs_alpha**
+### 图 2：02_server_gradient_change_vs_round
 
-- X 轴：异构强度 α。
-- Y 轴：客户端表示协方差矩阵之间的平均 Frobenius 距离。
-- 含义：衡量特征分布“形状”的差异。即使均值接近，不同客户端的方差/相关性结构也可能不同。
+- 左子图：gradient_direction_similarity，聚合前后服务器 LoRA 梯度的余弦相似度。
+- 右子图：gradient_shift，聚合前后梯度的 L2 变化。
+- 含义：聚合边界上服务器梯度被改变多少。方向相似度越接近 1、shift 越小，说明聚合对服务器梯度的扰动越弱。
 
-### 图 3：**03_gradient_cosine_vs_alpha**
+### 图 3：03_trajectory_stability_vs_round
 
-- X 轴：异构强度 α。
-- Y 轴：客户端对服务器 LoRA 梯度的两两余弦相似度均值。
-- 含义：客户端梯度方向是否一致。值越接近 1 越一致，越低说明梯度冲突越严重。
+- 左子图：post_to_next_pre_similarity，上一轮聚合后梯度与下一轮训练后梯度的余弦相似度。
+- 右子图：server_update_similarity，相邻两轮服务器参数更新方向的余弦相似度。
+- 含义：跨轮服务器轨迹是否稳定。值越低，说明聚合后服务器更新轨迹被改变得越明显。
+- 旧实验输出没有轨迹字段时，这张图会自动跳过。
 
-### 图 4：**04_gradient_norm_vs_alpha**
+### 图 4：04_training_loss_vs_round
 
-- X 轴：异构强度 α。
-- Y 轴：客户端服务器 LoRA 梯度范数的均值。
-- 含义：梯度幅度。与图 3 结合，可区分“方向冲突”和“幅度变化”。
+- Y 轴：训练损失（跨 seed 均值 ± 标准差）。
+- 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
 
-### 图 5：**05_gradient_cosine_vs_round**
+### 如何用这 4 张图验证假设
 
-- X 轴：训练轮次。
-- Y 轴：客户端服务器 LoRA 梯度的两两余弦相似度。
-- 三条曲线：**round_start**（本地训练前）、**pre_aggregation**（本地训练后）、**post_aggregation**（FedAvg 后）。
-- 含义：观察一轮内梯度一致性如何变化。通常本地训练会加剧分化，FedAvg 后回升。
-
-### 图 6：**06_mean_distance_vs_round**
-
-- X 轴：训练轮次。
-- Y 轴：客户端表示均值之间的平均 L2 距离。
-- 三条曲线：对应三个诊断阶段。
-- 含义：观察表示差异随训练轮次的演化，以及每轮 FedAvg 是否把客户端表示重新拉近。**pre_aggregation** 与 **post_aggregation** 的间距直接体现聚合的收敛作用。
-
-### 图 7a：**07a_aggregation_mean_distance**
-
-- X 轴：异构强度 α。
-- Y 轴：FedAvg 导致的平均表示距离变化（**post - pre**），先在每个 seed 内对轮次取平均，再跨 seed 取平均。
-- 含义：负值表示聚合减小了客户端表示差异；负得越多，聚合修复作用越强。
-
-### 图 7b：**07b_aggregation_covariance_distance**
-
-- X 轴：异构强度 α。
-- Y 轴：FedAvg 导致的协方差距离变化。
-- 含义：聚合是否也修正了特征分布形状的差异。与图 7a 对比，可判断聚合主要统一了均值还是也统一了方差结构。
-
-### 图 7c：**07c_aggregation_gradient_cosine**
-
-- X 轴：异构强度 α。
-- Y 轴：FedAvg 导致的梯度余弦相似度变化（**post - pre**）。
-- 含义：正值表示聚合后客户端梯度方向更一致，即 FedAvg 缓解了梯度冲突；负值则相反。
-
-### 图 8：**08_training_loss_vs_alpha**
-
-- X 轴：异构强度 α。
-- Y 轴：最终公共轮的训练损失（跨 seed 均值 ± 标准差）。
-- 含义：异构强度对最终优化效果的影响。通常 α 增大时损失上升。
-
-### 推荐阅读顺序
-
-1. 图 1–4：异构强度对表示与梯度的静态影响；
-2. 图 5–6：一轮训练内部三个阶段的演化；
-3. 图 7a–7c：FedAvg 修复了什么；
-4. 图 8：这些机制变化最终是否反映到损失上。
+1. 图 1：聚合确实改变了激活分布，且 α 越大越明显；
+2. 图 2：这种改变是否传导为服务器梯度变化；
+3. 图 3：聚合是否打断了跨轮服务器更新轨迹；
+4. 图 4：上述机制是否对应更慢的收敛。

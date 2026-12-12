@@ -510,11 +510,27 @@ def read_single_experiment(
                 context,
             )
 
+            trajectory = record.get("trajectory") or {}
+
             aggregation_rows.append({
                 "alpha": alpha,
                 "seed": seed,
                 "round": round_id,
                 **changes,
+
+                "server_update_norm": trajectory.get(
+                    "server_update_norm"
+                ),
+
+                "server_update_similarity": trajectory.get(
+                    "server_update_similarity"
+                ),
+
+                "post_to_next_pre_similarity": (
+                    trajectory.get(
+                        "post_to_next_pre_similarity"
+                    )
+                ),
             })
 
     if not seen_rounds:
@@ -714,7 +730,7 @@ def write_csv(path, rows, fieldnames):
 
 
 def save_summary_report(
-    input_root,
+    summary_dir,
     expected_alphas,
     expected_seeds,
     num_rounds,
@@ -744,7 +760,7 @@ def save_summary_report(
         "status": "completed",
     }
 
-    report_path = input_root / "summary_report.json"
+    report_path = summary_dir / "summary_report.json"
 
     with report_path.open("w", encoding="utf-8") as f:
         json.dump(
@@ -881,8 +897,10 @@ def summarize_study(input_root):
     # 保存 CSV
     # ----------------------------------------
 
+    summary_dir = input_root / "summary"
+
     write_csv(
-        input_root / "per_seed_metrics.csv",
+        summary_dir / "per_seed_metrics.csv",
         per_seed_rows,
         [
             "alpha",
@@ -894,7 +912,7 @@ def summarize_study(input_root):
     )
 
     write_csv(
-        input_root / "aggregated_metrics.csv",
+        summary_dir / "aggregated_metrics.csv",
         aggregated_rows,
         [
             "alpha",
@@ -910,7 +928,7 @@ def summarize_study(input_root):
     )
 
     write_csv(
-        input_root / "aggregation_effects.csv",
+        summary_dir / "aggregation_effects.csv",
         aggregation_rows,
         [
             "alpha",
@@ -925,11 +943,14 @@ def summarize_study(input_root):
             "gradient_cosine_change",
             "pairwise_mean_distance_change",
             "pairwise_covariance_distance_change",
+            "server_update_norm",
+            "server_update_similarity",
+            "post_to_next_pre_similarity",
         ],
     )
 
     write_csv(
-        input_root / "per_seed_training_metrics.csv",
+        summary_dir / "per_seed_training_metrics.csv",
         training_rows,
         [
             "alpha",
@@ -940,7 +961,7 @@ def summarize_study(input_root):
     )
 
     write_csv(
-        input_root / "aggregated_training_metrics.csv",
+        summary_dir / "aggregated_training_metrics.csv",
         aggregated_training_rows,
         [
             "alpha",
@@ -956,7 +977,7 @@ def summarize_study(input_root):
     # ----------------------------------------
 
     save_summary_report(
-        input_root=input_root,
+        summary_dir=summary_dir,
         expected_alphas=expected_alphas,
         expected_seeds=expected_seeds,
         num_rounds=num_rounds,
@@ -972,7 +993,7 @@ def summarize_study(input_root):
     print(f"Per-seed records  : {len(per_seed_rows)}")
     print(f"Aggregated records: {len(aggregated_rows)}")
     print(f"Aggregation rows  : {len(aggregation_rows)}")
-    print(f"Output directory  : {input_root}")
+    print(f"Output directory  : {summary_dir}")
     print("=" * 60)
 
 

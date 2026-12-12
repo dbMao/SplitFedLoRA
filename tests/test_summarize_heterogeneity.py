@@ -43,6 +43,11 @@ def make_record(round_id=1):
         "training": {
             "mean_loss": 0.5,
         },
+        "trajectory": {
+            "server_update_norm": 0.01,
+            "server_update_similarity": 0.9,
+            "post_to_next_pre_similarity": 0.8,
+        },
         "diagnostics": {
             "round_start": phase_data,
             "pre_aggregation": phase_data,
@@ -181,11 +186,11 @@ def test_summarize_study_outputs(tmp_path):
 
     summarize_study(tmp_path)
 
-    per_seed = tmp_path / "per_seed_metrics.csv"
-    aggregated = tmp_path / "aggregated_metrics.csv"
-    effects = tmp_path / "aggregation_effects.csv"
-    per_seed_training_metrics=tmp_path / "per_seed_training_metrics.csv"
-    aggregated_training_metrics=tmp_path / "aggregated_training_metrics.csv"
+    per_seed = tmp_path / "summary" / "per_seed_metrics.csv"
+    aggregated = tmp_path / "summary" / "aggregated_metrics.csv"
+    effects = tmp_path / "summary" / "aggregation_effects.csv"
+    per_seed_training_metrics=tmp_path / "summary" / "per_seed_training_metrics.csv"
+    aggregated_training_metrics=tmp_path / "summary" / "aggregated_training_metrics.csv"
    
     assert per_seed.exists()
     assert aggregated.exists()
@@ -205,18 +210,26 @@ def test_summarize_study_outputs(tmp_path):
     assert all(int(row["num_seeds"]) == 2 for row in rows)
 
     with effects.open(encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        fieldnames = set(reader.fieldnames)
+        rows = list(reader)
 
     assert len(rows) == 2
+
+    assert {
+        "server_update_norm",
+        "server_update_similarity",
+        "post_to_next_pre_similarity",
+    } <= fieldnames
     with (
-        tmp_path / "per_seed_training_metrics.csv"
+        tmp_path / "summary" / "per_seed_training_metrics.csv"
     ).open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
 
     assert len(rows) == 2
 
     with (
-        tmp_path / "aggregated_training_metrics.csv"
+        tmp_path / "summary" / "aggregated_training_metrics.csv"
     ).open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
 
@@ -281,7 +294,7 @@ def test_summarize_study_allows_early_stopped_runs(tmp_path):
     summarize_study(tmp_path)
 
     with (
-        tmp_path / "aggregated_metrics.csv"
+        tmp_path / "summary" / "aggregated_metrics.csv"
     ).open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
 

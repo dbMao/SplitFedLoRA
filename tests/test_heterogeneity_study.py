@@ -81,7 +81,7 @@ def test_heterogeneity_study(tmp_path):
         ).exists()
 
     # 检查汇总 CSV
-    summary_path = output_root / "pilot_summary.csv"
+    summary_path = output_root / "study_summary.csv"
 
     assert summary_path.exists()
 

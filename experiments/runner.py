@@ -2,11 +2,43 @@ import math
 
 from pathlib import Path
 
+import torch
 import torch.nn as nn
 
 from algorithms.splitfed import train_splitfed_round
 from metrics.convergence import ConvergenceTracker
+
+from metrics.trajectory import (
+    cosine_similarity,
+    flatten_trainable_parameters,
+    mean_client_cosine,
+)
+
 from utils.experiment_logger import ExperimentLogger
+
+
+def _extract_gradient_vectors(snapshot):
+    """
+    从诊断快照中取出逐客户端的服务器梯度向量。
+    """
+
+    if not isinstance(snapshot, dict):
+        return None
+
+    gradient = snapshot.get("gradient")
+
+    if not isinstance(gradient, dict):
+        return None
+
+    vectors = gradient.get("gradient_vectors")
+
+    if not vectors:
+        return None
+
+    return [
+        vector.detach().cpu()
+        for vector in vectors
+    ]
 
 
 VALID_STOP_STAGES = {
@@ -147,6 +179,10 @@ def run_splitfed_experiment(
 
     converged = False
 
+    # 跨轮轨迹状态
+    previous_server_update = None
+    previous_post_gradients = None
+
     # =====================================
     # 3. 执行多轮训练
     # =====================================
@@ -169,6 +205,10 @@ def run_splitfed_experiment(
         # 执行当前 Round
         # -----------------------------
 
+        server_before = flatten_trainable_parameters(
+            server
+        )
+
         result = train_splitfed_round(
             clients=clients,
             server=server,
@@ -182,6 +222,66 @@ def run_splitfed_experiment(
             probe_loaders=probe_loaders,
             stop_after_stage=current_stop_stage,
         )
+
+        # -----------------------------
+        # 记录服务器更新轨迹
+        # -----------------------------
+
+        server_after = flatten_trainable_parameters(
+            server
+        )
+
+        server_update = server_after - server_before
+
+        trajectory = {
+            "server_update_norm": float(
+                torch.linalg.vector_norm(server_update)
+            ),
+
+            "server_update_similarity": (
+                cosine_similarity(
+                    server_update,
+                    previous_server_update,
+                )
+                if previous_server_update is not None
+                else None
+            ),
+
+            "post_to_next_pre_similarity": None,
+        }
+
+        previous_server_update = server_update
+
+        if (
+            record_diagnostics
+            and result.get("diagnostics") is not None
+        ):
+
+            diagnostics = result["diagnostics"]
+
+            pre_gradients = _extract_gradient_vectors(
+                diagnostics.get("pre_aggregation")
+            )
+
+            post_gradients = _extract_gradient_vectors(
+                diagnostics.get("post_aggregation")
+            )
+
+            if (
+                pre_gradients is not None
+                and previous_post_gradients is not None
+            ):
+
+                trajectory[
+                    "post_to_next_pre_similarity"
+                ] = mean_client_cosine(
+                    previous_post_gradients,
+                    pre_gradients,
+                )
+
+            previous_post_gradients = post_gradients
+
+        result["trajectory"] = trajectory
 
         # -----------------------------
         # 保存当前 Round
@@ -206,6 +306,8 @@ def run_splitfed_experiment(
             "training": result["training"],
 
             "aggregation": result["aggregation"],
+
+            "trajectory": result["trajectory"],
         })
 
         # -----------------------------
