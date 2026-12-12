@@ -18,22 +18,22 @@ cd SplitFedLoRA
 pip install -r requirements.txt
 
 # Windows (PowerShell)
- python -m venv .venv
- .venv\Scripts\Activate.ps1
- cd SplitFedLoRA
- pip install -r requirements.txt
+# python -m venv .venv
+# .venv\Scripts\Activate.ps1
+# cd SplitFedLoRA
+# pip install -r requirements.txt
 
 # macOS / Linux
- python3 -m venv .venv
- source .venv/bin/activate
- cd SplitFedLoRA
- pip install -r requirements.txt
+# python3 -m venv .venv
+# source .venv/bin/activate
+# cd SplitFedLoRA
+# pip install -r requirements.txt
 ```
 
 ### 第 1 步：训练
 
 ```bash
-python -m experiments.run_heterogeneity
+python -m experiments.run_heterogeneity --overwrite
 ```
 
 | 参数 | 说明 |
@@ -42,12 +42,15 @@ python -m experiments.run_heterogeneity
 | **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
 
+三步骤默认都使用 **outputs/heterogeneity_study**，所以汇总和绘图不需要额外参数；只有训练时换了 **--output**，才需要给后两步加 **--input**。
+
 GPU 配置示例：
 
 ```bash
 python -m experiments.run_heterogeneity \
     --config configs/gpu_train.yaml \
-    --output outputs/heterogeneity_gpu
+    --output outputs/heterogeneity_gpu \
+    --overwrite
 ```
 
 训练产物(整个outputs都会自动创建,给汇总脚本用的)：
