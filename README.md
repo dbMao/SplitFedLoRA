@@ -48,8 +48,7 @@ python -m experiments.run_heterogeneity \
     --output outputs/heterogeneity_gpu
 ```
 
-训练产物(整个outputs都会自动创建)：
-给汇总脚本用的
+训练产物(整个outputs都会自动创建,给汇总脚本用的)：
 
 ```text
 outputs/heterogeneity_study
