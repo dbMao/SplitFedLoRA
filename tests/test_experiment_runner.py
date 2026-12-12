@@ -54,7 +54,7 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config["data"]["num_clients"] = 2
@@ -245,7 +245,7 @@ def test_experiment_runner_stops_at_round_start(tmp_path):
     )
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     clients, server = build_federated_models(config)
@@ -325,7 +325,7 @@ def make_convergence_setup():
     project_root = Path(__file__).resolve().parents[1]
 
     config = load_config(
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config["data"]["num_clients"] = 2
@@ -409,6 +409,52 @@ def test_experiment_runner_stops_on_convergence(tmp_path):
     assert result["stopped_at_round"] == 2
 
     assert result["rounds_without_improvement"] == 1
+
+
+def test_experiment_runner_evaluates_global_test_set(tmp_path):
+
+    torch.manual_seed(123)
+
+    (
+        clients,
+        server,
+        loaders,
+        client_optimizers,
+        server_optimizer,
+    ) = make_convergence_setup()
+
+    test_loader = make_loader(
+        count=8,
+        sequence_length=64,
+        input_dim=16,
+        num_classes=3,
+    )
+
+    result = run_splitfed_experiment(
+        clients=clients,
+        server=server,
+        client_loaders=loaders,
+        client_optimizers=client_optimizers,
+        server_optimizer=server_optimizer,
+        criterion=nn.CrossEntropyLoss(),
+        num_rounds=2,
+        output_dir=tmp_path,
+        record_diagnostics=False,
+        max_batches_per_client=1,
+        stop_after_round=1,
+        test_loader=test_loader,
+    )
+
+    assert result["evaluation"] is not None
+
+    assert result["evaluation"]["num_examples"] == 8
+
+    assert 0.0 <= result["evaluation"]["test_accuracy"] <= 1.0
+
+    assert (
+        result["history"][0]["evaluation"]
+        is not None
+    )
 
 
 def test_experiment_runner_respects_min_rounds(tmp_path):
