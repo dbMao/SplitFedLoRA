@@ -107,7 +107,7 @@
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| `root` | str | `outputs` | 输出根目录；默认实验目录为 `<root>/heterogeneity_study` | 是 |
+| `root` | str | `outputs` | 输出根目录；默认实验目录为 `output.root` 下的 `heterogeneity_study` | 是 |
 | `save_checkpoints` | bool | `true` | 是否保存 checkpoint | 否 |
 | `checkpoint_every_rounds` | int | `1` | checkpoint 保存间隔 | 否 |
 
@@ -127,12 +127,14 @@
 python -m experiments.run_heterogeneity
 ```
 
-默认读取 `configs/cpu_train.yaml`，输出到 `<output.root>/heterogeneity_study`（即 `outputs/heterogeneity_study`）。重跑同一目录时加 `--overwrite`。
+- 默认读取 `configs/cpu_train.yaml`。
+- 默认输出目录为 `output.root` 下的 `heterogeneity_study`；默认配置下即 `outputs/heterogeneity_study`。
+- 同一目录重跑时加 `--overwrite`，或换一个 `--output`。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--config PATH` | `configs/cpu_train.yaml` | 基础配置文件 |
-| `--output PATH` | `<output.root>/heterogeneity_study` | 覆盖输出目录 |
+| `--output PATH` | `output.root/heterogeneity_study` | 覆盖输出目录 |
 | `--seeds INT...` | `experiment.seeds`，否则内置 5 个种子 | 随机种子列表 |
 | `--alphas FLOAT...` | `data.heterogeneity_levels`，否则内置 6 档 | 异构强度列表 |
 | `--rounds INT` | `training.rounds` | 训练轮数 |
@@ -153,7 +155,7 @@ python -m experiments.run_heterogeneity
 训练产物：
 
 ```text
-<output>/
+output/
 ├── study_metadata.json          # 实验矩阵与超参数
 ├── pilot_summary.csv            # 每次实验的汇总
 └── alpha_x/seed_y/
@@ -183,7 +185,7 @@ python -m experiments.summarize_heterogeneity
 汇总产物：
 
 ```text
-<output>/
+output/
 ├── per_seed_metrics.csv
 ├── aggregated_metrics.csv
 ├── aggregation_effects.csv
@@ -198,7 +200,7 @@ python -m experiments.summarize_heterogeneity
 python -m experiments.visualize_heterogeneity
 ```
 
-默认读取 `outputs/heterogeneity_study`，图表写入 `<input>/plots/`，同时生成 PNG 和 PDF。
+默认读取 `outputs/heterogeneity_study`，图表写入输入目录下的 `plots/`，同时生成 PNG 和 PDF。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
