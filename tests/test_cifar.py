@@ -1,3 +1,5 @@
+import pickle
+
 from copy import deepcopy
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from data.cifar import (
     CIFARSubsetDataset,
     build_cifar_federated_datasets,
     map_heterogeneity_level,
+    load_cifar_arrays,
     partition_indices_by_dirichlet,
     patchify_images,
     split_train_probe,
@@ -253,6 +256,50 @@ def test_build_cifar_bundle(monkeypatch):
         )
 
         assert train_indices.isdisjoint(probe_indices)
+
+
+def test_load_cifar100_arrays(monkeypatch, tmp_path):
+
+    directory = tmp_path / "cifar-100-python"
+    directory.mkdir()
+
+    train = {
+        b"data": np.zeros(
+            (4, 3072),
+            dtype=np.uint8,
+        ),
+        b"fine_labels": [0, 1, 2, 3],
+    }
+
+    test = {
+        b"data": np.ones(
+            (2, 3072),
+            dtype=np.uint8,
+        ),
+        b"fine_labels": [4, 5],
+    }
+
+    with (directory / "train").open("wb") as file:
+        pickle.dump(train, file)
+
+    with (directory / "test").open("wb") as file:
+        pickle.dump(test, file)
+
+    monkeypatch.setattr(
+        "data.cifar.ensure_cifar",
+        lambda root, dataset_name: directory,
+    )
+
+    train_x, train_y, test_x, test_y = load_cifar_arrays(
+        tmp_path,
+        "cifar100",
+    )
+
+    assert train_x.shape == (4, 3, 32, 32)
+    assert test_x.shape == (2, 3, 32, 32)
+
+    assert train_y.tolist() == [0, 1, 2, 3]
+    assert test_y.tolist() == [4, 5]
 
 
 def test_cifar_config_rejects_invalid_patch_size():
