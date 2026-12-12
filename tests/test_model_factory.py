@@ -33,7 +33,7 @@ def test_build_split_models():
     project_root = Path(__file__).resolve().parents[1]
 
     config_path = (
-        project_root / "configs" / "cpu_train.yaml"
+        project_root / "configs" / "test_cpu.yaml"
     )
 
     config = load_config(config_path)
@@ -45,6 +45,14 @@ def test_build_split_models():
     client, server = build_split_models(config)
 
     model_config = config["model"]
+
+    assert client.position_embedding is not None
+
+    assert client.position_embedding.shape == (
+        1,
+        config["data"]["sequence_length"],
+        config["model"]["hidden_dim"],
+    )
 
     expected_client_layers = model_config["split_layer"]
 

@@ -47,7 +47,13 @@ def build_split_models(config):
     lora_dropout = lora_config["dropout"]
 
     input_dim = data_config["input_dim"]
+    sequence_length = data_config["sequence_length"]
     num_classes = data_config["num_classes"]
+
+    use_positional_embedding = model_config.get(
+        "use_positional_embedding",
+        True,
+    )
 
     # =====================================
     # 2. 检查切分配置
@@ -120,6 +126,8 @@ def build_split_models(config):
         input_dim=input_dim,
         hidden_dim=hidden_dim,
         transformer_block=client_transformer,
+        sequence_length=sequence_length,
+        use_positional_embedding=use_positional_embedding,
     )
 
     # =====================================
