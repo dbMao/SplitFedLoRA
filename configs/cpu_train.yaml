@@ -124,6 +124,11 @@ training:
 
   gradient_clip_norm: 1.0
 
+  # 收敛早停：patience 为 null 表示关闭
+  patience: null
+  min_delta: 0.0
+  min_rounds: 1
+
 
 # ==========================================
 # Aggregation Configuration
@@ -156,6 +161,9 @@ diagnostics:
 
   # 固定 Probe Dataset 的最大采样数量
   max_probe_samples_per_client: 32
+
+  # 是否保存原始诊断 Tensor
+  save_raw: false
 
 
 # ==========================================

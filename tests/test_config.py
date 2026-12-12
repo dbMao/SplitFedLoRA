@@ -65,10 +65,16 @@ def test_cpu_train_config():
     assert config["training"]["rounds"] == 5
     assert config["training"]["batch_size"] == 8
     assert config["training"]["max_batches_per_client"] == 4
+    assert config["training"]["patience"] is None
+    assert config["training"]["min_delta"] == 0.0
+    assert config["training"]["min_rounds"] == 1
 
     assert config["experiment"]["seeds"] == [42]
 
     assert config["diagnostics"]["probe_batch_size"] == 16
+    assert config["diagnostics"]["save_raw"] is False
+
+    assert config["output"]["root"] == "outputs"
 
     assert config["aggregation"]["interval"] == 1
 

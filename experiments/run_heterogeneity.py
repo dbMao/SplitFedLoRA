@@ -421,8 +421,11 @@ def main():
     parser.add_argument(
         "--output",
         type=Path,
-        default=project_root / "outputs" / "heterogeneity_study",
-        help="输出根目录（默认 outputs/heterogeneity_study）。",
+        default=None,
+        help=(
+            "输出根目录；默认读取 output.root "
+            "并拼接 heterogeneity_study。"
+        ),
     )
 
     parser.add_argument(
@@ -509,28 +512,46 @@ def main():
         default=None,
         help=(
             "连续多少轮没有有效改善后提前停止；"
-            "默认关闭。"
+            "默认读取 training.patience。"
         ),
     )
 
     parser.add_argument(
         "--min-delta",
         type=float,
-        default=0.0,
-        help="判定为有效改善所需的最小损失下降量。",
+        default=None,
+        help=(
+            "判定为有效改善所需的最小损失下降量；"
+            "默认读取 training.min_delta。"
+        ),
     )
 
     parser.add_argument(
         "--min-rounds",
         type=int,
-        default=1,
-        help="允许早停前至少完成的轮数。",
+        default=None,
+        help=(
+            "允许早停前至少完成的轮数；"
+            "默认读取 training.min_rounds。"
+        ),
     )
 
-    parser.add_argument(
+    save_raw_group = parser.add_mutually_exclusive_group()
+
+    save_raw_group.add_argument(
         "--save-raw-diagnostics",
+        dest="save_raw_diagnostics",
         action="store_true",
-        help="同时保存每轮原始诊断 Tensor。",
+        default=None,
+        help="保存每轮原始诊断 Tensor。",
+    )
+
+    save_raw_group.add_argument(
+        "--no-save-raw-diagnostics",
+        dest="save_raw_diagnostics",
+        action="store_false",
+        default=None,
+        help="不保存原始诊断 Tensor。",
     )
 
     parser.add_argument(
@@ -598,6 +619,49 @@ def main():
 
     record_diagnostics = base_config["diagnostics"]["enabled"]
 
+    training_config = base_config["training"]
+
+    patience = (
+        args.patience
+        if args.patience is not None
+        else training_config.get("patience")
+    )
+
+    config_min_delta = training_config.get("min_delta")
+
+    min_delta = (
+        args.min_delta
+        if args.min_delta is not None
+        else (
+            config_min_delta
+            if config_min_delta is not None
+            else 0.0
+        )
+    )
+
+    config_min_rounds = training_config.get(
+        "min_rounds"
+    )
+
+    min_rounds = (
+        args.min_rounds
+        if args.min_rounds is not None
+        else (
+            config_min_rounds
+            if config_min_rounds is not None
+            else 1
+        )
+    )
+
+    save_raw_diagnostics = (
+        args.save_raw_diagnostics
+        if args.save_raw_diagnostics is not None
+        else base_config["diagnostics"].get(
+            "save_raw",
+            False,
+        )
+    )
+
     if args.device is not None:
 
         device_config = copy.deepcopy(base_config)
@@ -610,7 +674,24 @@ def main():
 
         device = resolve_device(base_config)
 
-    output_root = args.output
+    if args.output is not None:
+
+        output_root = args.output
+
+    else:
+
+        output_root_config = Path(
+            base_config["output"]["root"]
+        )
+
+        if not output_root_config.is_absolute():
+            output_root_config = (
+                project_root / output_root_config
+            )
+
+        output_root = (
+            output_root_config / "heterogeneity_study"
+        )
 
     if (
         args.overwrite
@@ -639,10 +720,11 @@ def main():
     print(f"Device      : {device}")
     print(
         f"Patience    : "
-        f"{args.patience if args.patience is not None else 'disabled'}"
+        f"{patience if patience is not None else 'disabled'}"
     )
-    print(f"Min delta   : {args.min_delta}")
-    print(f"Min rounds  : {args.min_rounds}")
+    print(f"Min delta   : {min_delta}")
+    print(f"Min rounds  : {min_rounds}")
+    print(f"Save raw    : {save_raw_diagnostics}")
     print(
         f"Experiments : "
         f"{len(seeds) * len(alphas)}"
@@ -672,15 +754,15 @@ def main():
 
         record_diagnostics=record_diagnostics,
 
-        save_raw_diagnostics=args.save_raw_diagnostics,
+        save_raw_diagnostics=save_raw_diagnostics,
 
         max_batches_per_client=max_batches_per_client,
 
-        patience=args.patience,
+        patience=patience,
 
-        min_delta=args.min_delta,
+        min_delta=min_delta,
 
-        min_rounds=args.min_rounds,
+        min_rounds=min_rounds,
     )
 
     print("\nExperiment summary:")

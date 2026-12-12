@@ -74,8 +74,7 @@ y = x W^T + b + (alpha / rank) * x A^T B^T
 SplitFedLoRA/
 ├── configs/                    # 实验配置
 │   ├── cpu_train.yaml          # CPU 参考实验配置
-│   ├── gpu_train.yaml          # GPU 正式训练配置
-│   └── smoke_test.yaml         # 快速冒烟实验配置
+│   └── gpu_train.yaml          # GPU 正式训练配置
 ├── data/                       # 合成数据与联邦数据划分
 ├── models/                     # Split 模型、Transformer、LoRA
 ├── algorithms/                 # 训练、聚合、SplitFed Round
@@ -97,7 +96,6 @@ SplitFedLoRA/
 | 文件 | 用途 |
 | --- | --- |
 | `cpu_train.yaml` | CPU 参考实验：3 客户端、hidden 128 / 4 层、5 轮 |
-| `smoke_test.yaml` | 快速端到端冒烟实验，`run_smoke_test.py` 默认读取 |
 | `gpu_train.yaml` | 大模型、10 客户端、50 轮，正式 GPU 训练使用 |
 
 主要配置段：
@@ -107,12 +105,12 @@ SplitFedLoRA/
 - `data`：客户端数、样本数、输入维度、序列长度、类别数、异构强度及实验档位、噪声；
 - `model`：隐藏维度、头数、层数、FFN 中间维度、切分层位置、dropout；
 - `lora`：秩、缩放系数、dropout；
-- `training`：轮数、batch、每客户端最大 batch 数、优化器、学习率、权重衰减、betas；
+- `training`：轮数、batch、每客户端最大 batch 数、早停参数、优化器、学习率、权重衰减、betas；
 - `aggregation`：聚合方法与间隔；
-- `diagnostics`：诊断开关、Probe batch 与采样上限；
-- `output`：输出根目录与 checkpoint 策略。
+- `diagnostics`：诊断开关、Probe batch、原始 Tensor 保存与采样上限；
+- `output`：输出根目录（默认 `outputs/heterogeneity_study`）与 checkpoint 策略。
 
-> 说明：单次执行器读取 `data`、`model`、`lora`、`training` 中的优化器参数和 `runtime.threads`；异构 CLI 还读取 `experiment.seeds`、`data.heterogeneity_levels`、`training.max_batches_per_client`、`diagnostics.probe_batch_size` 与 `diagnostics.enabled`。`aggregation.interval` 和 `output` 目前主要参与校验，或在停止条件中使用。
+> 说明：单次执行器读取 `data`、`model`、`lora`、`training` 中的优化器/早停参数和 `runtime.threads`；异构 CLI 还读取 `experiment.seeds`、`data.heterogeneity_levels`、`training.max_batches_per_client`、`diagnostics.probe_batch_size`、`diagnostics.enabled`、`diagnostics.save_raw`，并用 `output.root` 决定默认输出目录。`aggregation.interval` 目前只参与配置校验。
 
 ### `data/`
 
@@ -177,7 +175,6 @@ SplitFedLoRA/
 | `run_heterogeneity.py` | 遍历异构强度 × 随机种子，调用单次执行器 |
 | `summarize_heterogeneity.py` | 读取 `study_metadata.json` 与各实验 JSONL，生成跨种子统计 CSV |
 | `visualize_heterogeneity.py` | 读取汇总 CSV，生成 PNG/PDF 图表 |
-| `run_smoke_test.py` | 独立的端到端冒烟脚本 |
 | `analyze_heterogeneity.py` | 旧版单种子分析脚本 |
 | `visualize_heterogeneity_pilot.py` | 旧版可视化脚本，依赖 `analyze_heterogeneity.py` 的产物 |
 
@@ -293,19 +290,9 @@ python -m pytest -q
 
 ## 5. 如何进行完整训练
 
-### 方式一：冒烟测试（最快）
+### 方式一：单次自定义实验
 
-```bash
-python -m experiments.run_smoke_test
-```
-
-它会读取 `configs/smoke_test.yaml`，在 `outputs/smoke_test/` 下跑 2 轮小规模训练，用来确认环境、模型、数据、诊断和日志都能跑通。
-
-> 该脚本拒绝覆盖已存在的输出目录，重跑前先删除或重命名 `outputs/smoke_test/`。
-
-### 方式二：单次自定义实验
-
-`run_single_experiment` 没有单独 CLI，可直接在 Python 中调用：
+`run_single_experiment` 是底层 API，没有单独 CLI，可直接在 Python 中调用：
 
 ```python
 from utils.config import load_config
@@ -315,7 +302,7 @@ config = load_config("configs/cpu_train.yaml")
 
 result = run_single_experiment(
     config=config,
-    seed=123,
+    seed=42,
     output_dir="outputs/single_run",
     num_rounds=5,
     train_batch_size=8,
@@ -325,7 +312,6 @@ result = run_single_experiment(
     max_batches_per_client=4,
     stop_after_round=5,
     stop_after_stage="post_aggregation",
-    max_batches_per_client=1,
 )
 
 print(result["summary"])
@@ -333,21 +319,21 @@ print(result["summary"])
 
 - `client_lr` / `server_lr` 不传时使用配置中的 `training.learning_rate`；
 - `device` 显式传入；GPU 实验传 `device="cuda"` 并使用 `configs/gpu_train.yaml`；
-- 传 `patience=5, min_delta=1e-4, min_rounds=10` 可启用收敛早停；不传则跑满 `num_rounds`。
+- 不传 `patience` 时跑满 `num_rounds`；也可以通过 `patience=5, min_delta=1e-4, min_rounds=10` 启用早停。
 
-### 方式三：完整异构实验（推荐流程）
+### 方式二：完整异构实验（推荐流程）
 
 完整流程分为三步：**训练 → 汇总 → 绘图**。
 
 #### 第 1 步：运行异构训练
 
-通过命令行参数选择配置文件、种子、异构强度和输出目录：
+默认读取 `configs/cpu_train.yaml`，输出到 `output.root/heterogeneity_study`：
 
 ```bash
-python -m experiments.run_heterogeneity \
-    --config configs/cpu_train.yaml \
-    --output outputs/heterogeneity_study
+python -m experiments.run_heterogeneity
 ```
+
+首次运行会自动创建输出目录；重跑同一目录时加 `--overwrite`，或换一个 `--output`。
 
 种子和异构强度优先读取配置：
 
@@ -368,7 +354,7 @@ alphas = [0.0, 0.5, 1.0]
 | 参数 | 说明 |
 | --- | --- |
 | `--config` | 基础 YAML，默认 `configs/cpu_train.yaml` |
-| `--output` | 输出根目录，默认 `outputs/heterogeneity_study` |
+| `--output` | 覆盖默认输出 `output.root/heterogeneity_study` |
 | `--seeds` | 默认读取 `experiment.seeds`，未配置时为内置 5 个种子 |
 | `--alphas` | 默认读取 `data.heterogeneity_levels`，未配置时为内置 6 档 |
 | `--rounds` | 训练轮数，默认读取 `training.rounds` |
@@ -377,9 +363,10 @@ alphas = [0.0, 0.5, 1.0]
 | `--device` | `cpu` / `cuda` / `auto`，默认读取 `runtime.device` |
 | `--client-lr` / `--server-lr` | 覆盖配置中的学习率 |
 | `--max-batches-per-client` | 默认读取 `training.max_batches_per_client` |
-| `--patience` | 连续多少轮无有效改善后早停；默认关闭 |
-| `--min-delta` | 判定为有效改善所需的最小损失下降量 |
-| `--min-rounds` | 允许早停前至少完成的轮数 |
+| `--patience` | 默认读取 `training.patience`（null 表示关闭） |
+| `--min-delta` | 默认读取 `training.min_delta` |
+| `--min-rounds` | 默认读取 `training.min_rounds` |
+| `--save-raw-diagnostics` / `--no-save-raw-diagnostics` | 覆盖 `diagnostics.save_raw` |
 | `--overwrite` | 输出目录已存在时先删除再运行 |
 
 例如用 GPU 大配置跑完整矩阵：
@@ -397,17 +384,22 @@ python -m experiments.run_heterogeneity \
 
 #### 收敛早停
 
-默认是固定轮数训练。加上 `--patience` 后启用基于训练损失的早停：
+默认是固定轮数训练。在配置中设置：
+
+```yaml
+training:
+  patience: 5
+  min_delta: 1e-4
+  min_rounds: 10
+```
+
+然后直接运行：
 
 ```bash
-python -m experiments.run_heterogeneity \
-    --config configs/cpu_train.yaml \
-    --output outputs/heterogeneity_study \
-    --rounds 50 \
-    --patience 5 \
-    --min-delta 1e-4 \
-    --min-rounds 10
+python -m experiments.run_heterogeneity
 ```
+
+CLI 的 `--patience / --min-delta / --min-rounds` 仍然可以临时覆盖配置值。
 
 判定规则：
 
@@ -569,7 +561,7 @@ run_single_experiment(
 
 为避免误读实验结果，以下几点需要明确：
 
-- **默认固定轮数，可选收敛早停**：不传 `--patience` 时严格跑满 `--rounds`；传入后按训练损失连续若干轮无改善提前停止。
+- **默认固定轮数，可选收敛早停**：`training.patience` 为 `null` 时严格跑满 `rounds`；设置后按训练损失连续若干轮无改善提前停止。
 - **每轮聚合一次**：训练循环每轮结束都会执行 FedAvg；`aggregation.interval` 目前只参与配置校验（以及 `post_aggregation` 停止条件的整除检查），不会跳过聚合轮次。
 - **优化器由配置驱动**：`training.optimizer` 支持 `sgd` / `adam` / `adamw`；学习率、权重衰减、betas 从配置读取，函数参数 `client_lr` / `server_lr` 可覆盖。
 - **轮数/batch/设备由入口解析**：`run_single_experiment` 本身不会自动读取 `training.rounds`、`training.batch_size`、`runtime.device`；`run_heterogeneity` CLI 会把它们作为默认值解析后传入，也可用 `--rounds`、`--train-batch-size`、`--device` 覆盖。

@@ -322,6 +322,26 @@ def validate_config(config: dict[str, Any]) -> None:
     if training.get("max_batches_per_client") is not None:
         _check_int(training, "max_batches_per_client")
 
+    patience = training.get("patience")
+
+    if patience is not None:
+
+        if type(patience) is not int or patience < 1:
+            raise ConfigError(
+                "training.patience must be a positive "
+                "integer or null."
+            )
+
+    if training.get("min_delta") is not None:
+        _check_number(
+            training,
+            "min_delta",
+            minimum=0.0
+        )
+
+    if training.get("min_rounds") is not None:
+        _check_int(training, "min_rounds")
+
     optimizer = training.get("optimizer")
 
     if optimizer not in ("sgd", "adam", "adamw"):
@@ -417,6 +437,9 @@ def validate_config(config: dict[str, Any]) -> None:
     if diagnostics.get("probe_batch_size") is not None:
         _check_int(diagnostics, "probe_batch_size")
 
+    if diagnostics.get("save_raw") is not None:
+        _check_bool(diagnostics, "save_raw")
+
     _check_int(
         diagnostics,
         "max_probe_samples_per_client"
@@ -426,9 +449,14 @@ def validate_config(config: dict[str, Any]) -> None:
     # 11. Output
     # --------------------------------------
 
-    if not isinstance(output.get("root"), str):
+    output_root = output.get("root")
+
+    if (
+        not isinstance(output_root, str)
+        or not output_root
+    ):
         raise ConfigError(
-            "output.root must be a string."
+            "output.root must be a non-empty string."
         )
 
     _check_bool(output, "save_checkpoints")

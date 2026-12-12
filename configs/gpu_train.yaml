@@ -89,6 +89,11 @@ training:
 
   gradient_clip_norm: 1.0
 
+  # 收敛早停：patience 为 null 表示关闭
+  patience: null
+  min_delta: 0.0
+  min_rounds: 1
+
 
 # ==========================================
 # Aggregation Configuration
@@ -114,7 +119,11 @@ diagnostics:
 
   every_n_rounds: 1
 
+  probe_batch_size: 16
+
   max_probe_samples_per_client: 256
+
+  save_raw: false
 
 
 # ==========================================
