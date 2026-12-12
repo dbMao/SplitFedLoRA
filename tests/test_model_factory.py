@@ -1,10 +1,9 @@
-from pathlib import Path
-
 import torch
 import torch.nn as nn
 
-from utils.config import load_config
 from models.factory import build_split_models
+
+from tests.helpers import make_toy_config
 
 
 def collect_lora_parameters(model):
@@ -30,13 +29,7 @@ def test_build_split_models():
     # 1. 加载 CPU 训练配置
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config_path = (
-        project_root / "configs" / "test_cpu.yaml"
-    )
-
-    config = load_config(config_path)
+    config = make_toy_config()
 
     # =====================================
     # 2. 创建双端模型

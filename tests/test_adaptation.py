@@ -1,11 +1,9 @@
-from pathlib import Path
 
 import torch
 import torch.nn as nn
 
 from torch.utils.data import DataLoader, TensorDataset
 
-from utils.config import load_config
 from models.factory import build_federated_models
 
 from algorithms.aggregation import aggregate_client_models
@@ -14,6 +12,8 @@ from diagnostics.adaptation import (
     capture_round_diagnostics,
     compare_diagnostic_snapshots,
 )
+
+from tests.helpers import make_toy_config
 
 
 def clone_parameters(model):
@@ -32,11 +32,7 @@ def test_aggregation_effect_on_representation_and_gradient():
     # 1. 加载配置
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 

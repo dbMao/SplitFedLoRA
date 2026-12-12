@@ -211,19 +211,11 @@ def validate_config(config: dict[str, Any]) -> None:
     _check_int(data, "train_samples_per_client")
     _check_int(data, "probe_samples_per_client")
 
-    dataset_name = data.get(
-        "dataset",
-        "synthetic",
-    )
+    dataset_name = data.get("dataset")
 
-    if dataset_name not in (
-        "synthetic",
-        "cifar10",
-        "cifar100",
-    ):
+    if dataset_name not in ("cifar10", "cifar100"):
         raise ConfigError(
-            "data.dataset must be synthetic, "
-            "cifar10 or cifar100."
+            "data.dataset must be cifar10 or cifar100."
         )
 
     _check_number(
@@ -252,105 +244,87 @@ def validate_config(config: dict[str, Any]) -> None:
                 "list of numbers in [0, 1]."
             )
 
-    if dataset_name == "synthetic":
 
-        _check_int(data, "input_dim")
-        _check_int(data, "sequence_length")
-        _check_int(data, "num_classes", minimum=2)
+    root = data.get("root")
 
-        _check_number(
-            data,
-            "noise_std",
-            minimum=0.0
+    if not isinstance(root, str) or not root:
+        raise ConfigError(
+            "data.root must be a non-empty string "
+            "for CIFAR datasets."
         )
 
-        _check_number(
-            data,
-            "shift_scale",
-            minimum=0.0
+    patch_size = _check_int(data, "patch_size")
+
+    if 32 % patch_size != 0:
+        raise ConfigError(
+            "data.patch_size must divide 32."
         )
 
-    else:
+    input_dim = _check_int(data, "input_dim")
 
-        root = data.get("root")
+    sequence_length = _check_int(
+        data,
+        "sequence_length"
+    )
 
-        if not isinstance(root, str) or not root:
-            raise ConfigError(
-                "data.root must be a non-empty string "
-                "for CIFAR datasets."
-            )
+    num_classes = _check_int(
+        data,
+        "num_classes",
+        minimum=2
+    )
 
-        patch_size = _check_int(data, "patch_size")
+    expected_input_dim = 3 * patch_size * patch_size
 
-        if 32 % patch_size != 0:
-            raise ConfigError(
-                "data.patch_size must divide 32."
-            )
+    expected_sequence_length = (
+        32 // patch_size
+    ) ** 2
 
-        input_dim = _check_int(data, "input_dim")
-
-        sequence_length = _check_int(
-            data,
-            "sequence_length"
+    if input_dim != expected_input_dim:
+        raise ConfigError(
+            "data.input_dim must equal "
+            f"3 * patch_size^2 = {expected_input_dim}."
         )
 
-        num_classes = _check_int(
-            data,
-            "num_classes",
-            minimum=2
+    if sequence_length != expected_sequence_length:
+        raise ConfigError(
+            "data.sequence_length must equal "
+            f"(32 / patch_size)^2 = "
+            f"{expected_sequence_length}."
         )
 
-        expected_input_dim = 3 * patch_size * patch_size
+    expected_classes = (
+        10 if dataset_name == "cifar10" else 100
+    )
 
-        expected_sequence_length = (
-            32 // patch_size
-        ) ** 2
-
-        if input_dim != expected_input_dim:
-            raise ConfigError(
-                "data.input_dim must equal "
-                f"3 * patch_size^2 = {expected_input_dim}."
-            )
-
-        if sequence_length != expected_sequence_length:
-            raise ConfigError(
-                "data.sequence_length must equal "
-                f"(32 / patch_size)^2 = "
-                f"{expected_sequence_length}."
-            )
-
-        expected_classes = (
-            10 if dataset_name == "cifar10" else 100
+    if num_classes != expected_classes:
+        raise ConfigError(
+            f"{dataset_name} must use "
+            f"num_classes={expected_classes}."
         )
 
-        if num_classes != expected_classes:
-            raise ConfigError(
-                f"{dataset_name} must use "
-                f"num_classes={expected_classes}."
-            )
+    alpha_min = _check_number(
+        data,
+        "dirichlet_alpha_min",
+        minimum=1e-12
+    )
 
-        alpha_min = _check_number(
-            data,
-            "dirichlet_alpha_min",
-            minimum=1e-12
+    alpha_max = _check_number(
+        data,
+        "dirichlet_alpha_max",
+        minimum=1e-12
+    )
+
+    if alpha_min > alpha_max:
+        raise ConfigError(
+            "data.dirichlet_alpha_min must not "
+            "exceed data.dirichlet_alpha_max."
         )
 
-        alpha_max = _check_number(
-            data,
-            "dirichlet_alpha_max",
-            minimum=1e-12
+    if not isinstance(data.get("augment"), bool):
+        raise ConfigError(
+            "data.augment must be a boolean."
         )
 
-        if alpha_min > alpha_max:
-            raise ConfigError(
-                "data.dirichlet_alpha_min must not "
-                "exceed data.dirichlet_alpha_max."
-            )
-
-        if not isinstance(data.get("augment"), bool):
-            raise ConfigError(
-                "data.augment must be a boolean."
-            )
     # --------------------------------------
     # 5. Model
     # --------------------------------------

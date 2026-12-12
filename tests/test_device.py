@@ -7,12 +7,12 @@ from utils.device import (
     autocast_context
 )
 
+from tests.helpers import make_toy_config
+
 
 def test_cpu_device():
 
-    config = load_config(
-        "configs/test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     device = resolve_device(config)
 
@@ -21,9 +21,7 @@ def test_cpu_device():
 
 def test_cpu_autocast_context():
 
-    config = load_config(
-        "configs/test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     device = resolve_device(config)
 

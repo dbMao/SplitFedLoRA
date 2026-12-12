@@ -559,10 +559,6 @@ def run_single_experiment(
 
         "heterogeneity": config["data"]["heterogeneity"],
 
-        "client_shifts": to_serializable(
-            federated_data.client_shifts
-        ),
-
         "torch_version": torch.__version__,
 
         "numpy_version": np.__version__,

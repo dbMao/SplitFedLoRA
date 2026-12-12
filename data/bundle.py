@@ -1,7 +1,5 @@
 from dataclasses import dataclass
 
-import torch
-
 from torch.utils.data import Dataset
 
 
@@ -31,7 +29,6 @@ class FederatedDataBundle:
 
     test_dataset:
         所有客户端共享的全局测试集。
-        synthetic 等没有全局测试集的场景可以为 None。
     """
 
     clients: list[ClientDataBundle]
@@ -39,8 +36,3 @@ class FederatedDataBundle:
     test_dataset: Dataset | None = None
 
     dataset_name: str = "unknown"
-
-    # synthetic 数据后端专用；CIFAR 下为 None
-    class_prototypes: torch.Tensor | None = None
-
-    client_shifts: torch.Tensor | None = None

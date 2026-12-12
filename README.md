@@ -6,6 +6,8 @@
 
 需要 Python 3.10 及以上。首次使用先安装依赖：
 
+> 正式训练使用 CIFAR-10 / CIFAR-100。首次运行会自动下载并解压到 **data/cifar/**（约 170MB）；如果网络不可用，可手动把解压后的 **cifar-10-batches-py** / **cifar-100-python** 放到该目录。
+
 ```bash
 # 在包含 SplitFedLoRA 的最外层目录执行：
 
@@ -36,7 +38,7 @@ python -m experiments.run_heterogeneity
 
 | 参数 | 说明 |
 | --- | --- |
-| **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
+| **--config PATH** | 使用其他配置文件，默认 **configs/cifar10_cpu.yaml** |
 | **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
 
@@ -44,7 +46,7 @@ GPU 配置示例：
 
 ```bash
 python -m experiments.run_heterogeneity \
-    --config configs/gpu_train.yaml \
+    --config configs/cifar10_gpu.yaml \
     --output outputs/heterogeneity_gpu
 ```
 
@@ -89,6 +91,8 @@ outputs/heterogeneity_study/summary/
 └── summary_report.json
 ```
 
+其中 **per_seed_training_metrics.csv** 和 **aggregated_training_metrics.csv** 还包含 **test_loss**、**test_accuracy**（全局 CIFAR 测试集）。
+
 ### 第 3 步：绘图
 
 ```bash
@@ -104,7 +108,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 ---
 
-## 3. 产出图解释
+## 2. 产出图解释
 
 图中误差棒/阴影带为跨 seed 标准差，每个 α 一条线，X 轴均为训练轮次。
 
@@ -132,20 +136,21 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 - Y 轴：训练损失（跨 seed 均值 ± 标准差）。
 - 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
 
-## 2. 配置文件字段说明
+## 3. 配置文件字段说明
 
 配置文件位于 **configs/**：
 
-- **configs/cpu_train.yaml**：CPU 参考实验；
-- **configs/gpu_train.yaml**：GPU 大模型实验。
+- **configs/cifar10_cpu.yaml**：CIFAR-10 CPU 调试；
+- **configs/cifar10_gpu.yaml**：CIFAR-10 GPU 正式实验；
+- **configs/cifar100_gpu.yaml**：CIFAR-100 GPU 正式实验。
 
-表中默认值以 **cpu_train.yaml** 为准。“生效”表示该字段当前会被训练流程读取；标记为“仅校验”的字段暂时不改变训练行为。
+表中默认值以 **cifar10_cpu.yaml** 为准。“生效”表示该字段当前会被训练流程读取；标记为“仅校验”的字段暂时不改变训练行为。
 
 ### experiment
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **name** | str | **splitfedlora_cpu_train** | 实验名 | 仅校验 |
+| **name** | str | **splitfedlora_cifar10_cpu** | 实验名 | 仅校验 |
 | **seed** | int | **42** | 单次实验的随机种子 | 是 |
 | **seeds** | list[int] | **[42, 666, 789]** | 异构实验遍历的种子列表 | 是 |
 
@@ -158,23 +163,27 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **allow_fallback** | bool | **false** | CUDA 不可用时是否回退 CPU | 是 |
 | **mixed_precision** | bool | **false** | 是否启用混合精度 | 否 |
 | **precision** | str | **fp16** | **fp16** / **bf16** | 否 |
-| **stop.after_round** | int/null | **20** | 单次实验提前停止轮次 | 仅校验 |
+| **stop.after_round** | int/null | **5** | 单次实验提前停止轮次 | 仅校验 |
 | **stop.after_phase** | str/null | **post_aggregation** | **round_start** / **pre_aggregation** / **post_aggregation** | 仅校验 |
 
 ### data
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
+| **dataset** | str | **cifar10** | **cifar10** / **cifar100** | 是 |
+| **root** | str | **data/cifar** | 下载/解压目录，相对路径按项目根目录解析 | 是 |
 | **num_clients** | int | **3** | 客户端数量 | 是 |
-| **train_samples_per_client** | int | **64** | 每客户端训练样本数 | 是 |
-| **probe_samples_per_client** | int | **32** | 每客户端固定诊断样本数 | 是 |
-| **input_dim** | int | **16** | 输入特征维度 | 是 |
-| **sequence_length** | int | **64** | 序列长度 | 是 |
-| **num_classes** | int | **3** | 分类类别数 | 是 |
-| **heterogeneity** | float | **0.5** | 单次实验的异构强度，范围 **[0,1]** | 是 |
-| **heterogeneity_levels** | list[float] | **[0.0, 0.5, 1.0]** | 异构实验遍历的强度列表 | 是 |
-| **noise_std** | float | **0.15** | 数据生成噪声标准差 | 是 |
-| **shift_scale** | float | **1.0** | 客户端特征偏移尺度 | 是 |
+| **num_classes** | int | **10** | 类别数，CIFAR-10 为 10，CIFAR-100 为 100 | 是 |
+| **patch_size** | int | **8** | 图像 patch 边长，必须整除 32 | 是 |
+| **input_dim** | int | **192** | patch 展平维度，必须等于 **3 * patch_size^2** | 是 |
+| **sequence_length** | int | **16** | patch 数量，必须等于 **(32 / patch_size)^2** | 是 |
+| **train_samples_per_client** | int | **2000** | 每客户端最多使用的训练样本数 | 是 |
+| **probe_samples_per_client** | int | **200** | 每客户端预留的固定诊断样本数 | 是 |
+| **heterogeneity** | float | **0.5** | 单次实验的异构等级，范围 **[0,1]** | 是 |
+| **heterogeneity_levels** | list[float] | **[0.0, 0.5, 1.0]** | 异构实验遍历的等级列表 | 是 |
+| **dirichlet_alpha_min** | float | **0.1** | 异构等级 1 对应的 Dirichlet 浓度（强标签倾斜） | 是 |
+| **dirichlet_alpha_max** | float | **100.0** | 异构等级 0 对应的 Dirichlet 浓度（接近 IID） | 是 |
+| **augment** | bool | **true** | 训练集是否启用随机裁剪 + 水平翻转 | 是 |
 
 ### model
 
@@ -186,6 +195,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **ffn_hidden_dim** | int | **1024** | FFN 中间维度，缺省为 **hidden_dim * 4** | 是 |
 | **split_layer** | int | **3** | 客户端持有的层数，需满足 **1 <= split_layer < num_layers** | 是 |
 | **dropout** | float | **0.0** | Transformer dropout | 是 |
+| **use_positional_embedding** | bool | **true** | 是否为 patch 序列启用可学习位置编码 | 是 |
 
 ### lora
 
@@ -199,10 +209,10 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **rounds** | int | **20** | 通信/训练轮数 | 是 |
+| **rounds** | int | **5** | 通信/训练轮数 | 是 |
 | **local_epochs** | int | **1** | 本地 epoch 数 | 仅校验 |
-| **batch_size** | int | **8** | 客户端训练 batch 大小 | 是 |
-| **max_batches_per_client** | int | **8** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
+| **batch_size** | int | **32** | 客户端训练 batch 大小 | 是 |
+| **max_batches_per_client** | int | **4** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
 | **optimizer** | str | **sgd** | **sgd** / **adam** / **adamw** | 是 |
 | **learning_rate** | float | **0.01** | 客户端与服务器学习率 | 是 |
 | **weight_decay** | float | **0.01** | 权重衰减 | 是 |
@@ -231,8 +241,8 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **optimizer_state** | bool | **true** | 优化器状态诊断开关 | 否 |
 | **adaptation** | bool | **true** | 聚合前后变化诊断开关 | 否 |
 | **every_n_rounds** | int | **1** | 每多少轮记录一次诊断 | 仅校验 |
-| **probe_batch_size** | int | **16** | 诊断 Probe DataLoader 的 batch 大小 | 是 |
-| **max_probe_samples_per_client** | int | **32** | Probe 最大采样数 | 仅校验 |
+| **probe_batch_size** | int | **32** | 诊断 Probe DataLoader 的 batch 大小 | 是 |
+| **max_probe_samples_per_client** | int | **200** | Probe 最大采样数 | 仅校验 |
 | **save_raw** | bool | **false** | 是否保存每轮原始诊断 Tensor | 是 |
 
 ### output
@@ -245,6 +255,8 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 ### GPU 配置差异
 
-**gpu_train.yaml** 主要差异：**device: cuda**、**num_clients: 10**、**train_samples_per_client: 1000**、**hidden_dim: 256**、**num_layers: 8**、**split_layer: 4**、**rounds: 50**、**batch_size: 32**。它没有配置 **seeds** 和 **heterogeneity_levels**，因此异构实验会回退到内置的 5 个种子 × 6 档异构强度。
+- **cifar10_gpu.yaml**：**device: cuda**、**patch_size: 4**（**input_dim: 48**、**sequence_length: 64**）、5 客户端、每客户端 5000 训练样本、50 轮、batch 64。
+- **cifar100_gpu.yaml**：与 CIFAR-10 GPU 配置相同，但 **dataset: cifar100**、**num_classes: 100**、10 客户端。
+- 切换数据集只需改 **data.dataset** 和 **data.num_classes**；**patch_size** 改变时，**input_dim** 与 **sequence_length** 必须同步修改。
 
 ---

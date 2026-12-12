@@ -1,14 +1,14 @@
-from pathlib import Path
 
 import torch
 import torch.nn as nn
 
 from torch.utils.data import DataLoader, TensorDataset
 
-from utils.config import load_config
 from models.factory import build_federated_models
 
 from algorithms.splitfed import train_splitfed_round
+
+from tests.helpers import make_toy_config
 
 
 def make_loader(
@@ -49,11 +49,7 @@ def test_round_diagnostics_integration():
     # 1. 加载配置
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 
@@ -215,11 +211,7 @@ def test_round_diagnostics_integration():
 
 def test_round_diagnostics_can_be_disabled():
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 

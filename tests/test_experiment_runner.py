@@ -5,11 +5,12 @@ import torch.nn as nn
 
 from torch.utils.data import DataLoader, TensorDataset
 
-from utils.config import load_config
 
 from models.factory import build_federated_models
 
 from experiments.runner import run_splitfed_experiment
+
+from tests.helpers import make_toy_config
 
 
 def make_loader(
@@ -49,13 +50,8 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
     # 1. 加载配置
     # =====================================
 
-    from pathlib import Path
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 
@@ -240,13 +236,7 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
 
 def test_experiment_runner_stops_at_round_start(tmp_path):
 
-    project_root = (
-        __import__("pathlib").Path(__file__).resolve().parents[1]
-    )
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     clients, server = build_federated_models(config)
 
@@ -320,13 +310,8 @@ def test_experiment_runner_stops_at_round_start(tmp_path):
 def make_convergence_setup():
     """构建一个不启用诊断的小型训练环境。"""
 
-    from pathlib import Path
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     config["data"]["num_clients"] = 2
 
@@ -426,8 +411,8 @@ def test_experiment_runner_evaluates_global_test_set(tmp_path):
     test_loader = make_loader(
         count=8,
         sequence_length=64,
-        input_dim=16,
-        num_classes=3,
+        input_dim=48,
+        num_classes=10,
     )
 
     result = run_splitfed_experiment(

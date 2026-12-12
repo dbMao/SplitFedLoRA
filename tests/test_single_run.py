@@ -1,24 +1,23 @@
-from pathlib import Path
-
 import torch
-
-from utils.config import load_config
 
 from experiments.core import run_single_experiment
 from experiments.core.single_run import build_optimizer
 
+from tests.helpers import make_toy_bundle, make_toy_config
 
-def test_single_experiment(tmp_path):
+
+def test_single_experiment(tmp_path, monkeypatch):
 
     # =====================================
-    # 1. 加载 CPU 训练配置
+    # 1. 使用 toy 数据，避免下载 CIFAR
     # =====================================
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
+    monkeypatch.setattr(
+        "experiments.core.single_run.build_federated_datasets",
+        lambda config: make_toy_bundle(config),
     )
+
+    config = make_toy_config()
 
     # =====================================
     # 2. 创建一次小规模实验
@@ -113,11 +112,7 @@ def test_single_experiment(tmp_path):
 
 def test_optimizer_is_built_from_config():
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     training = config["training"]
 

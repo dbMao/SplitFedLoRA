@@ -1,20 +1,16 @@
-from pathlib import Path
 
 import torch
 
-from utils.config import load_config
 from models.factory import build_federated_models
+
+from tests.helpers import make_toy_config
 
 
 def test_build_federated_models():
 
     torch.manual_seed(123)
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     # 创建多个客户端和一个共享服务器
     clients, server = build_federated_models(config)
@@ -73,11 +69,7 @@ def test_build_federated_models():
 
 def test_federated_server_is_separate_from_clients():
 
-    project_root = Path(__file__).resolve().parents[1]
-
-    config = load_config(
-        project_root / "configs" / "test_cpu.yaml"
-    )
+    config = make_toy_config()
 
     clients, server = build_federated_models(config)
 

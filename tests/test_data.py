@@ -1,232 +1,91 @@
-from pathlib import Path
-from copy import deepcopy
-
+import pytest
 import torch
 
-from utils.config import load_config
+from data.dataset import (
+    SequenceClassificationDataset,
+    create_dataloader,
+)
 
-from data.partition import build_federated_datasets
-
-from data.dataset import create_dataloader
-
-
-ROOT = Path(__file__).resolve().parents[1]
+from tests.helpers import make_toy_bundle
 
 
-def get_test_config():
+def test_sequence_dataset_shapes():
 
-    return load_config(
-        ROOT / "configs" / "test_cpu.yaml"
+    features = torch.randn(10, 8, 16)
+
+    labels = torch.arange(10) % 3
+
+    dataset = SequenceClassificationDataset(
+        features,
+        labels,
     )
 
+    assert len(dataset) == 10
 
-def test_dataset_shapes():
+    x, y = dataset[0]
 
-    config = get_test_config()
+    assert x.shape == (8, 16)
+    assert y.ndim == 0
 
-    federated_data = build_federated_datasets(
-        config
-    )
+    assert x.dtype == torch.float32
+    assert y.dtype == torch.long
 
-    data_cfg = config["data"]
 
-    assert (
-        len(federated_data.clients)
-        == data_cfg["num_clients"]
-    )
+def test_sequence_dataset_rejects_invalid_shapes():
 
-    for client in federated_data.clients:
-
-        train = client.train_dataset
-
-        probe = client.probe_dataset
-
-        assert (
-            len(train)
-            == data_cfg["train_samples_per_client"]
+    with pytest.raises(ValueError):
+        SequenceClassificationDataset(
+            torch.randn(10, 8),
+            torch.arange(10),
         )
 
-        assert (
-            len(probe)
-            == data_cfg["probe_samples_per_client"]
-        )
-
-        x, y = train[0]
-
-        assert x.shape == (
-            data_cfg["sequence_length"],
-            data_cfg["input_dim"],
-        )
-
-        assert y.ndim == 0
-
-        assert x.dtype == torch.float32
-
-        assert y.dtype == torch.long
-
-
-def test_data_reproducibility():
-
-    config = get_test_config()
-
-    data1 = build_federated_datasets(
-        config
-    )
-
-    data2 = build_federated_datasets(
-        config
-    )
-
-    for client1, client2 in zip(
-        data1.clients,
-        data2.clients
-    ):
-
-        assert torch.equal(
-            client1.train_dataset.features,
-            client2.train_dataset.features
-        )
-
-        assert torch.equal(
-            client1.probe_dataset.features,
-            client2.probe_dataset.features
-        )
-
-        assert torch.equal(
-            client1.train_dataset.labels,
-            client2.train_dataset.labels
+    with pytest.raises(ValueError):
+        SequenceClassificationDataset(
+            torch.randn(10, 8, 16),
+            torch.arange(9),
         )
 
 
-def test_heterogeneity_control():
+def test_dataloader_batches():
 
-    config = get_test_config()
+    features = torch.randn(10, 8, 16)
 
-    config_zero = deepcopy(config)
+    labels = torch.arange(10) % 3
 
-    config_zero["data"]["heterogeneity"] = 0.0
-
-    config_high = deepcopy(config)
-
-    config_high["data"]["heterogeneity"] = 1.0
-
-    data_zero = build_federated_datasets(
-        config_zero
-    )
-
-    data_high = build_federated_datasets(
-        config_high
-    )
-
-    # 异构程度为0，所有客户端偏移都为0
-    assert torch.allclose(
-        data_zero.client_shifts,
-        torch.zeros_like(data_zero.client_shifts)
-    )
-
-    # 异构程度为1，客户端之间存在不同偏移
-    assert not torch.allclose(
-        data_high.client_shifts[0],
-        data_high.client_shifts[1]
-    )
-
-    # 检查偏移向量的尺度
-    shift_norms = torch.norm(
-        data_high.client_shifts,
-        dim=1
-    )
-
-    assert torch.allclose(
-        shift_norms,
-        torch.ones_like(shift_norms),
-        atol=1e-5
-    )
-
-
-def test_probe_dataset_is_fixed_and_independent():
-
-    config = get_test_config()
-
-    data1 = build_federated_datasets(
-        config
-    )
-
-    data2 = build_federated_datasets(
-        config
-    )
-
-    for client1, client2 in zip(
-        data1.clients,
-        data2.clients
-    ):
-
-        # Probe 数据可以重复生成
-        assert torch.equal(
-            client1.probe_dataset.features,
-            client2.probe_dataset.features
-        )
-
-        # Probe 与训练数据不是同一批样本
-        assert not torch.equal(
-            client1.probe_dataset.features,
-            client1.train_dataset.features[:32]
-        )
-
-
-def test_dataloader():
-
-    config = get_test_config()
-
-    federated_data = build_federated_datasets(
-        config
-    )
-
-    dataset = (
-        federated_data.clients[0].train_dataset
+    dataset = SequenceClassificationDataset(
+        features,
+        labels,
     )
 
     loader = create_dataloader(
-        dataset=dataset,
+        dataset,
         batch_size=4,
         shuffle=False,
-        seed=42
+        seed=42,
     )
 
     x, y = next(iter(loader))
 
-    data_cfg = config["data"]
-
-    assert x.shape == (
-        4,
-        data_cfg["sequence_length"],
-        data_cfg["input_dim"],
-    )
-
+    assert x.shape == (4, 8, 16)
     assert y.shape == (4,)
 
 
-def test_label_distribution():
+def test_toy_bundle_is_consistent():
 
-    config = get_test_config()
+    bundle = make_toy_bundle()
 
-    federated_data = build_federated_datasets(
-        config
-    )
+    assert bundle.dataset_name == "toy"
 
-    for client in federated_data.clients:
+    assert len(bundle.clients) == 3
 
-        labels = (
-            client.train_dataset.labels
-        )
+    assert bundle.test_dataset is not None
 
-        unique_labels = torch.unique(labels)
+    for client in bundle.clients:
 
-        assert len(unique_labels) == 3
+        assert len(client.train_dataset) > 0
+        assert len(client.probe_dataset) > 0
 
-        counts = torch.bincount(
-            labels,
-            minlength=3
-        )
+        x, y = client.train_dataset[0]
 
-        # 每个类别的样本数量最多相差1
-        assert counts.max() - counts.min() <= 1
+        assert x.ndim == 2
+        assert y.ndim == 0
