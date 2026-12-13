@@ -367,6 +367,14 @@ def run_heterogeneity_study(
                 f"{summary['converged']}"
             )
 
+            if summary.get("hit_max_rounds"):
+
+                print(
+                    "Warning: reached max rounds without "
+                    "convergence. Increase training.rounds "
+                    "or adjust patience/min_delta."
+                )
+
     # =====================================
     # 5. 保存实验汇总 CSV
     # =====================================

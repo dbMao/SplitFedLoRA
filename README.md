@@ -42,7 +42,13 @@ python -m experiments.run_heterogeneity
 | --- | --- |
 | **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
 | **--output PATH** | 使用其他输出目录，默认 **output.root/I={interval}** |
+| **--interval INT** | 覆盖配置文件中的 **aggregation.interval** |
+| **--rounds INT** | 覆盖 **training.rounds**（安全上限，不是目标轮数） |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
+
+> 训练默认启用基于训练损失的早停：连续 **training.patience** 轮没有至少 **training.min_delta** 的改善就停止，且至少跑 **training.min_rounds** 轮。**training.rounds** 只是安全上限。CPU 默认最多 100 轮（patience=15 / min_delta=0.001 / min_rounds=30）。
+>
+> **run_summary.json** 和 **study_summary.csv** 中的 **converged** 表示是否触发早停；**hit_max_rounds=true** 表示跑到上限仍未收敛，此时应增大 **training.rounds** 或调整 **patience/min_delta**。
 
 训练默认输出 **outputs/I={interval}**；汇总和绘图默认读取 **outputs/I=1**。如果训练用了其他 I 或 **--output**，需要给后两步加 **--input** 指向对应目录。
 
@@ -203,7 +209,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **allow_fallback** | bool | **false** | CUDA 不可用时是否回退 CPU | 是 |
 | **mixed_precision** | bool | **false** | 是否启用混合精度 | 否 |
 | **precision** | str | **fp16** | **fp16** / **bf16** | 否 |
-| **stop.after_round** | int/null | **20** | 单次实验提前停止轮次 | 仅校验 |
+| **stop.after_round** | int/null | **100** | 单次实验的轮次安全上限；实际通常由训练损失早停先结束 | 仅校验 |
 | **stop.after_phase** | str/null | **post_aggregation** | **round_start** / **pre_aggregation** / **post_aggregation** | 仅校验 |
 
 ### data
@@ -250,7 +256,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **rounds** | int | **20** | 通信/训练轮数 | 是 |
+| **rounds** | int | **100** | 通信/训练轮数的安全上限；不是目标轮数 | 是 |
 | **local_epochs** | int | **1** | 本地 epoch 数 | 仅校验 |
 | **batch_size** | int | **32** | 客户端训练 batch 大小 | 是 |
 | **max_batches_per_client** | int | **4** | 每客户端每轮最多训练 batch 数；缺省不限制 | 是 |
@@ -259,9 +265,9 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | **weight_decay** | float | **0.01** | 权重衰减 | 是 |
 | **betas** | list[float] | **[0.9, 0.999]** | Adam/AdamW 的 betas；SGD 不使用 | 是 |
 | **gradient_clip_norm** | float | **1.0** | 梯度裁剪阈值 | 否 |
-| **patience** | int/null | **null** | 连续多少轮无改善后早停；**null** 关闭 | 是 |
-| **min_delta** | float | **0.0** | 判定有效改善所需的最小损失下降量 | 是 |
-| **min_rounds** | int | **1** | 允许早停前至少完成的轮数 | 是 |
+| **patience** | int/null | **15** | 连续多少轮训练损失没有有效改善后早停；**null** 关闭早停 | 是 |
+| **min_delta** | float | **0.001** | 判定有效改善所需的最小训练损失下降量（绝对阈值） | 是 |
+| **min_rounds** | int | **30** | 允许早停前至少完成的轮数 | 是 |
 
 ### aggregation
 
@@ -282,22 +288,26 @@ aggregation:
   interval: 5
 ```
 
-- 默认输出目录为 `outputs/I={interval}`：interval=1 → `outputs/I=1`，interval=5 → `outputs/I=5`。
-- 也可以在命令行用 `--interval` 覆盖配置，方便一次跑多个 I：
+- 直接用 **configs/cpu_train.yaml**（或 **configs/gpu_train.yaml**）：把 `aggregation.interval` 改成 1 / 5 / 10。**interval=1 就是原来的每轮聚合**，不改就是原行为。
+- 输出目录自动为 `outputs/I={interval}`：I=1 → `outputs/I=1`，I=5 → `outputs/I=5`，I=10 → `outputs/I=10`。
+- 也可以用命令行 `--interval` 覆盖配置文件，避免反复编辑：
 
 ```bash
-# 分别运行 I=1 / 5 / 20；目标目录已存在时按提示加 --overwrite
+# 计划中的三组 I；目标目录已存在时按提示加 --overwrite
 python -m experiments.run_heterogeneity --interval 1
 python -m experiments.run_heterogeneity --interval 5
-python -m experiments.run_heterogeneity --interval 20
+python -m experiments.run_heterogeneity --interval 10
 
 # 每个 I 先汇总，再跨 I 对比
 python -m experiments.summarize_heterogeneity --input outputs/I=5
-python -m experiments.compare_intervals --root outputs --output outputs/interval_comparison
+python -m experiments.compare_intervals \
+    --root outputs \
+    --output outputs/interval_comparison
 ```
 
-- `experiments.compare_intervals` 会读取所有 `outputs/I=*/summary/round_change_comparison.csv`，输出 `interval_comparison.csv` 和 `interval_comparison.png/pdf`：横轴为 I，对比本地训练漂移、聚合边界漂移、聚合/本地比值。
-- 旧 `outputs/I=1` 不含新的混合分布指标；若要参与跨 I 对比，建议先备份，再用新代码重跑 I=1（或接受脚本自动退回逐客户端指标）。
+- 如果直接编辑配置文件，把 `interval` 改成 5 后运行 `python -m experiments.run_heterogeneity`，输出同样是 `outputs/I=5`。
+- `experiments.compare_intervals` 会读取 `--root` 下所有 `I=*/summary/round_change_comparison.csv`，输出 `interval_comparison.csv` 和 `interval_comparison.png/pdf`：横轴为 I，对比本地训练漂移、聚合边界漂移、聚合/本地比值。
+- 如果还保留旧的 `outputs/I=1` 结果：它不含新的混合分布指标，若要参与跨 I 对比，建议先备份，再用新代码重跑 I=1（或接受脚本自动退回逐客户端指标）。
 - `aggregation_effects.csv` 新增 `aggregated` 列；做边界分析时先过滤 `aggregated=true`。
 - 非聚合轮仍然每轮更新服务器，只跳过客户端 FedAvg；`completed_rounds` 仍包含这些轮。
 - `diagnostics.jsonl` 的 `local_training_change` / `aggregation_change` 新增 `mixture_mean_shift`、`mixture_variance_shift`、`mixture_covariance_shift` 及其相对值；这些是服务器实际收到的“多客户端拼接激活”混合分布漂移，`metrics.csv` 和汇总 CSV 也会带出。
@@ -328,8 +338,9 @@ python -m experiments.compare_intervals --root outputs --output outputs/interval
 
 ### GPU 配置差异
 
-- **gpu_train.yaml**：**device: cuda**、**patch_size: 4**（**input_dim: 48**、**sequence_length: 64**）、10 客户端、每客户端 5000 训练样本、完整 1 万测试集、hidden 384 / 8 层、50 轮、batch 64。
-- CPU 验证配置使用 patch 8、3 客户端、每客户端 1000 样本、2000 测试样本、20 轮，适合在 CPU 上看趋势。
+- **gpu_train.yaml**：**device: cuda**、**patch_size: 4**（**input_dim: 48**、**sequence_length: 64**）、10 客户端、每客户端 5000 训练样本、完整 1 万测试集、hidden 384 / 8 层、最多 300 轮（patience 20 / min_delta 0.0005 / min_rounds 50）、batch 64。
+- CPU 验证配置使用 patch 8、3 客户端、每客户端 1000 样本、2000 测试样本、最多 100 轮（patience 15 / min_delta 0.001 / min_rounds 30），适合在 CPU 上看趋势。
+- **rounds 只是安全上限**。每个 run 会在训练损失连续 `patience` 轮没有至少 `min_delta` 的改善时提前停止；不同 I / seed 的 `completed_rounds` 可以不同，汇总和绘图按实际轮次处理。
 - 切换数据集只需改 **data.dataset** 和 **data.num_classes**；**patch_size** 改变时，**input_dim** 与 **sequence_length** 必须同步修改。
 
 ---

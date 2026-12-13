@@ -68,6 +68,12 @@ def test_single_experiment(tmp_path, monkeypatch):
 
     assert summary["completed_rounds"] == 1
 
+    assert summary["max_rounds"] == 1
+
+    # 未启用早停且跑满上限：标记为 hit_max_rounds
+    assert summary["converged"] is False
+    assert summary["hit_max_rounds"] is True
+
     assert summary["final_mean_loss"] is not None
 
     assert torch.isfinite(
@@ -108,6 +114,47 @@ def test_single_experiment(tmp_path, monkeypatch):
             output_dir=output_dir,
             num_rounds=1,
         )
+
+
+def test_single_experiment_reports_convergence(
+    tmp_path,
+    monkeypatch,
+):
+
+    monkeypatch.setattr(
+        "experiments.core.single_run.build_federated_datasets",
+        lambda config: make_toy_bundle(config),
+    )
+
+    config = make_toy_config()
+
+    output_dir = tmp_path / "convergence"
+
+    result = run_single_experiment(
+        config=config,
+        seed=123,
+        output_dir=output_dir,
+        num_rounds=5,
+        train_batch_size=16,
+        probe_batch_size=16,
+        client_lr=0.01,
+        server_lr=0.01,
+        device="cpu",
+        record_diagnostics=False,
+        stop_after_round=5,
+        stop_after_stage="post_aggregation",
+        max_batches_per_client=1,
+        patience=1,
+        min_delta=1e9,
+        min_rounds=1,
+    )
+
+    summary = result["summary"]
+
+    assert summary["converged"] is True
+    assert summary["max_rounds"] == 5
+    assert summary["hit_max_rounds"] is False
+    assert summary["executed_rounds"] == 2
 
 
 def test_optimizer_is_built_from_config():

@@ -706,6 +706,13 @@ def run_single_experiment(
 
         "converged": experiment_result["converged"],
 
+        "max_rounds": num_rounds,
+
+        "hit_max_rounds": (
+            not experiment_result["converged"]
+            and experiment_result["executed_rounds"] >= num_rounds
+        ),
+
         "best_loss": experiment_result["best_loss"],
 
         "rounds_without_improvement": (

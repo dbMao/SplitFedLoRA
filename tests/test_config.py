@@ -70,7 +70,10 @@ def test_cpu_config():
     assert config["lora"]["alpha"] == 8
 
     assert config["training"]["optimizer"] == "sgd"
-    assert config["training"]["rounds"] == 20
+    assert config["training"]["rounds"] == 100
+    assert config["training"]["patience"] == 15
+    assert config["training"]["min_delta"] == 0.001
+    assert config["training"]["min_rounds"] == 30
     assert config["training"]["batch_size"] == 32
     assert config["training"]["max_batches_per_client"] == 4
 
@@ -83,7 +86,7 @@ def test_cpu_config():
 
     assert config["aggregation"]["interval"] == 1
 
-    assert config["runtime"]["stop"]["after_round"] == 20
+    assert config["runtime"]["stop"]["after_round"] == 100
 
 
 def test_toy_config_is_valid():
@@ -111,7 +114,12 @@ def test_gpu_config():
     assert config["data"]["patch_size"] == 4
     assert config["data"]["input_dim"] == 48
     assert config["data"]["sequence_length"] == 64
-    assert config["training"]["rounds"] == 50
+    assert config["training"]["rounds"] == 300
+    assert config["training"]["patience"] == 20
+    assert config["training"]["min_delta"] == 0.0005
+    assert config["training"]["min_rounds"] == 50
+
+    assert config["aggregation"]["interval"] == 1
 
 
 def test_dataset_switch_to_cifar100():

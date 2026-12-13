@@ -23,8 +23,8 @@ runtime:
   precision: fp16
 
   stop:
-    after_round: null
-    after_phase: null
+    after_round: 300
+    after_phase: post_aggregation
 
 
 # ==========================================
@@ -95,7 +95,9 @@ lora:
 # ==========================================
 
 training:
-  rounds: 50
+  # rounds 是安全上限；实际训练在训练损失连续 patience 轮
+  # 没有至少 min_delta 的改善时提前停止。
+  rounds: 300
 
   local_epochs: 1
   batch_size: 64
@@ -111,9 +113,9 @@ training:
 
   gradient_clip_norm: 1.0
 
-  patience: null
-  min_delta: 0.0
-  min_rounds: 1
+  patience: 20
+  min_delta: 0.0005
+  min_rounds: 50
 
 
 # ==========================================
@@ -123,8 +125,9 @@ training:
 aggregation:
   method: fedavg
 
-  # 客户端每 interval 轮执行一次 FedAvg；
+  # 实验变量：1=每轮聚合（原行为），5/10=每 5/10 轮聚合一次。
   # 非聚合轮只做本地训练，服务器仍每轮更新。
+  # 输出目录自动为 outputs/I={interval}。
   interval: 1
 
 
