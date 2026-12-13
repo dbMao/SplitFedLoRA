@@ -495,7 +495,7 @@ def validate_config(config: dict[str, Any]) -> None:
             "Currently only fedavg is supported."
         )
 
-    interval = _check_int(
+    _check_int(
         aggregation,
         "interval"
     )
@@ -509,15 +509,6 @@ def validate_config(config: dict[str, Any]) -> None:
         if after_round > rounds:
             raise ConfigError(
                 "stop.after_round cannot exceed training.rounds."
-            )
-
-        if (
-            after_phase == "post_aggregation"
-            and after_round % interval != 0
-        ):
-            raise ConfigError(
-                "post_aggregation stop requires after_round "
-                "to be divisible by aggregation.interval."
             )
 
     # --------------------------------------

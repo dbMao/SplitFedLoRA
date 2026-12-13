@@ -144,7 +144,7 @@ def test_invalid_model_config():
         validate_config(config)
 
 
-def test_invalid_aggregation_stop():
+def test_aggregation_stop_allows_non_multiple_interval():
 
     config = load_config(
         ROOT / "configs" / "cpu_train.yaml"
@@ -152,10 +152,9 @@ def test_invalid_aggregation_stop():
 
     config = deepcopy(config)
 
-    # 第2轮不会发生聚合（间隔为 3）
+    # 第2轮不会发生聚合（间隔为 3），但延迟聚合允许
+    # 在非聚合轮的 round-end 停止。
     config["aggregation"]["interval"] = 3
     config["runtime"]["stop"]["after_round"] = 2
 
-    with pytest.raises(ConfigError):
-
-        validate_config(config)
+    validate_config(config)

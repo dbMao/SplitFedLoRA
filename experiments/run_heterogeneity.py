@@ -155,7 +155,31 @@ def run_heterogeneity_study(
     )
 
     # =====================================
-    # 2.5 解析学习率
+    # 2.5 解析聚合间隔
+    # =====================================
+
+    aggregation_config = base_config.get(
+        "aggregation",
+        {},
+    )
+
+    aggregation_interval = aggregation_config.get(
+        "interval",
+        1,
+    )
+
+    if (
+        isinstance(aggregation_interval, bool)
+        or not isinstance(aggregation_interval, int)
+        or aggregation_interval < 1
+    ):
+
+        raise ValueError(
+            "aggregation.interval must be a positive integer."
+        )
+
+    # =====================================
+    # 2.6 解析学习率
     # =====================================
 
     # 未显式指定时，使用基础配置文件中的学习率
@@ -187,6 +211,8 @@ def run_heterogeneity_study(
     ],
 
     "num_rounds": int(num_rounds),
+
+        "aggregation_interval": aggregation_interval,
 
         "train_batch_size": train_batch_size,
 
@@ -568,6 +594,11 @@ def main(argv=None):
 
     base_config = load_config(args.config)
 
+    aggregation_interval = base_config.get(
+        "aggregation",
+        {},
+    ).get("interval", 1)
+
     num_rounds = (
         args.rounds
         if args.rounds is not None
@@ -689,8 +720,10 @@ def main(argv=None):
                 project_root / output_root_config
             )
 
+        study_dir_name = f"I={aggregation_interval}"
+
         output_root = (
-            output_root_config / "heterogeneity_study"
+            output_root_config / study_dir_name
         )
 
     if (
@@ -707,6 +740,7 @@ def main(argv=None):
     print("SplitFedLoRA heterogeneity study")
     print(f"Config      : {args.config}")
     print(f"Output      : {output_root}")
+    print(f"Aggregation : every {aggregation_interval} round(s)")
     print(f"Seeds       : {seeds}")
     print(f"Alphas      : {alphas}")
     print(f"Rounds      : {num_rounds}")

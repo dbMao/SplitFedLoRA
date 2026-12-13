@@ -260,6 +260,20 @@ def load_study_metadata(input_root):
 
     num_rounds = int(metadata["num_rounds"])
 
+    aggregation_interval = metadata.get(
+        "aggregation_interval",
+        1,
+    )
+
+    if (
+        type(aggregation_interval) is not int
+        or aggregation_interval < 1
+    ):
+        raise ValueError(
+            "study_metadata.json 中的 aggregation_interval "
+            "必须为正整数。"
+        )
+
     # 启用收敛早停时，实验可能不会跑满 num_rounds
     early_stopping = metadata.get("patience") is not None
 
@@ -288,6 +302,7 @@ def load_study_metadata(input_root):
         sorted(seeds),
         num_rounds,
         early_stopping,
+        aggregation_interval,
     )
 
 
@@ -506,6 +521,16 @@ def read_single_experiment(
             # 聚合影响
             # ----------------------------------------
 
+            aggregated = diagnostics.get(
+                "aggregated",
+                True,
+            )
+
+            if not isinstance(aggregated, bool):
+                raise ValueError(
+                    f"aggregated 必须为布尔值：{context}"
+                )
+
             if "aggregation_change" not in diagnostics:
                 raise ValueError(
                     f"缺少 aggregation_change：{context}"
@@ -522,6 +547,7 @@ def read_single_experiment(
                 "alpha": alpha,
                 "seed": seed,
                 "round": round_id,
+                "aggregated": aggregated,
                 **changes,
 
                 "server_update_norm": trajectory.get(
@@ -768,6 +794,7 @@ def save_summary_report(
     expected_seeds,
     num_rounds,
     early_stopping,
+    aggregation_interval,
     per_seed_rows,
     aggregated_rows,
     aggregation_rows,
@@ -779,6 +806,7 @@ def save_summary_report(
         "seeds": expected_seeds,
         "num_rounds": num_rounds,
         "early_stopping": early_stopping,
+        "aggregation_interval": aggregation_interval,
 
         "num_experiments": (
             len(expected_alphas) * len(expected_seeds)
@@ -826,6 +854,7 @@ def summarize_study(input_root):
         expected_seeds,
         num_rounds,
         early_stopping,
+        aggregation_interval,
     ) = load_study_metadata(input_root)
 
     print("=" * 60)
@@ -834,6 +863,7 @@ def summarize_study(input_root):
     print(f"Seeds        : {expected_seeds}")
     print(f"Rounds       : {num_rounds}")
     print(f"Early stop   : {early_stopping}")
+    print(f"Aggregation  : every {aggregation_interval} round(s)")
     print("=" * 60)
 
     # ----------------------------------------
@@ -967,6 +997,7 @@ def summarize_study(input_root):
             "alpha",
             "seed",
             "round",
+            "aggregated",
             "mean_shift",
             "variance_shift",
             "covariance_shift",
@@ -1021,6 +1052,7 @@ def summarize_study(input_root):
         expected_seeds=expected_seeds,
         num_rounds=num_rounds,
         early_stopping=early_stopping,
+        aggregation_interval=aggregation_interval,
         per_seed_rows=per_seed_rows,
         aggregated_rows=aggregated_rows,
         aggregation_rows=aggregation_rows,

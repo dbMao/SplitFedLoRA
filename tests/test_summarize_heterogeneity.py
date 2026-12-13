@@ -96,6 +96,7 @@ def write_study_metadata(
     seeds,
     num_rounds,
     patience=None,
+    aggregation_interval=None,
 ):
     metadata = {
         "heterogeneity_levels": alphas,
@@ -105,6 +106,9 @@ def write_study_metadata(
 
     if patience is not None:
         metadata["patience"] = patience
+
+    if aggregation_interval is not None:
+        metadata["aggregation_interval"] = aggregation_interval
 
     (root / "study_metadata.json").write_text(
         json.dumps(metadata),
@@ -327,6 +331,52 @@ def test_summarize_study_allows_early_stopped_runs(tmp_path):
     assert by_round[1] == {2}
     assert by_round[2] == {2}
     assert by_round[3] == {1}
+
+
+def test_summarize_study_marks_aggregation_rounds(tmp_path):
+
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123],
+        num_rounds=2,
+        aggregation_interval=2,
+    )
+
+    record_1 = make_record(round_id=1)
+    record_1["diagnostics"]["aggregated"] = False
+
+    record_2 = make_record(round_id=2)
+    record_2["diagnostics"]["aggregated"] = True
+
+    write_experiment_records(
+        tmp_path,
+        alpha=0.0,
+        seed=123,
+        records=[record_1, record_2],
+    )
+
+    summarize_study(tmp_path)
+
+    with (
+        tmp_path / "summary" / "aggregation_effects.csv"
+    ).open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    by_round = {
+        int(row["round"]): row["aggregated"]
+        for row in rows
+    }
+
+    assert by_round[1] == "False"
+    assert by_round[2] == "True"
+
+    with (
+        tmp_path / "summary" / "summary_report.json"
+    ).open(encoding="utf-8") as f:
+        report = json.load(f)
+
+    assert report["aggregation_interval"] == 2
 
 
 def test_summarize_study_rejects_round_gaps(tmp_path):

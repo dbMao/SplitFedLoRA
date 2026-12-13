@@ -123,6 +123,8 @@ training:
 aggregation:
   method: fedavg
 
+  # 客户端每 interval 轮执行一次 FedAvg；
+  # 非聚合轮只做本地训练，服务器仍每轮更新。
   interval: 1
 
 

@@ -25,9 +25,14 @@ def train_splitfed_round(
     probe_loaders=None,
     diagnostic_criterion=None,
     stop_after_stage="post_aggregation",
+    aggregate_clients=True,
 ):
     """
     执行一个完整或部分 SplitFedLoRA Round。
+
+    aggregate_clients=False 时只执行本地训练和服务器更新，
+    跳过客户端 FedAvg；聚合后诊断快照复用聚合前快照，
+    aggregation_change 全为 0，并标记 aggregated=False。
 
     stop_after_stage 支持：
 
@@ -51,6 +56,11 @@ def train_splitfed_round(
     if stop_after_stage not in valid_stages:
         raise ValueError(
             f"Invalid stop_after_stage: {stop_after_stage}"
+        )
+
+    if not isinstance(aggregate_clients, bool):
+        raise TypeError(
+            "aggregate_clients must be a boolean."
         )
 
     if (
@@ -108,6 +118,7 @@ def train_splitfed_round(
             "diagnostics": diagnostics,
             "completed": False,
             "stopped_at": "round_start",
+            "aggregated": False,
         }
 
     # =====================================
@@ -160,6 +171,38 @@ def train_splitfed_round(
             "diagnostics": diagnostics,
             "completed": False,
             "stopped_at": "pre_aggregation",
+            "aggregated": False,
+        }
+
+    # =====================================
+    # 3.5 非聚合轮：跳过客户端 FedAvg
+    # =====================================
+
+    if not aggregate_clients:
+
+        if record_diagnostics:
+
+            # 没有发生参数聚合，聚合后快照就是聚合前快照。
+            # aggregation_change 因此全为 0，并用 aggregated=False 区分。
+            post_aggregation = pre_aggregation
+
+            diagnostics["post_aggregation"] = post_aggregation
+            diagnostics["aggregated"] = False
+
+            diagnostics["aggregation_change"] = (
+                compare_diagnostic_snapshots(
+                    before=pre_aggregation,
+                    after=post_aggregation,
+                )
+            )
+
+        return {
+            "training": training_stats,
+            "aggregation": None,
+            "diagnostics": diagnostics,
+            "completed": True,
+            "stopped_at": "post_aggregation",
+            "aggregated": False,
         }
 
     # =====================================
@@ -187,6 +230,8 @@ def train_splitfed_round(
 
         diagnostics["post_aggregation"] = post_aggregation
 
+        diagnostics["aggregated"] = True
+
         diagnostics["aggregation_change"] = (
             compare_diagnostic_snapshots(
                 before=pre_aggregation,
@@ -204,4 +249,5 @@ def train_splitfed_round(
         "diagnostics": diagnostics,
         "completed": True,
         "stopped_at": "post_aggregation",
+        "aggregated": True,
     }

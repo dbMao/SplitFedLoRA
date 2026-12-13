@@ -65,6 +65,7 @@ def run_splitfed_experiment(
     stop_after_round=None,
     stop_after_stage="post_aggregation",
     max_batches_per_client=None,
+    aggregation_interval=1,
     save_raw_diagnostics=False,
     patience=None,
     min_delta=0.0,
@@ -164,6 +165,16 @@ def run_splitfed_experiment(
             "min_rounds must be >= 1."
         )
 
+    if (
+        isinstance(aggregation_interval, bool)
+        or not isinstance(aggregation_interval, int)
+        or aggregation_interval < 1
+    ):
+
+        raise ValueError(
+            "aggregation_interval must be a positive integer."
+        )
+
     convergence_tracker = None
 
     if patience is not None:
@@ -208,6 +219,12 @@ def run_splitfed_experiment(
 
             current_stop_stage = "post_aggregation"
 
+        # 客户端每 aggregation_interval 轮聚合一次；
+        # 非聚合轮只做本地训练和服务器更新。
+        should_aggregate = (
+            round_index % aggregation_interval == 0
+        )
+
         # -----------------------------
         # 执行当前 Round
         # -----------------------------
@@ -228,6 +245,7 @@ def run_splitfed_experiment(
             record_diagnostics=record_diagnostics,
             probe_loaders=probe_loaders,
             stop_after_stage=current_stop_stage,
+            aggregate_clients=should_aggregate,
         )
 
         # -----------------------------
@@ -334,6 +352,8 @@ def run_splitfed_experiment(
             "training": result["training"],
 
             "aggregation": result["aggregation"],
+
+            "aggregated": result.get("aggregated"),
 
             "trajectory": result["trajectory"],
 

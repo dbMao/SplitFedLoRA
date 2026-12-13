@@ -33,16 +33,18 @@ pip install -r requirements.txt
 ### 第 1 步：训练
 
 ```bash
-python -m experiments.run_heterogeneity --overwrite
+python -m experiments.run_heterogeneity
 ```
+
+> 目标目录已存在且非空时加 **--overwrite**，脚本会先删除该目录再运行；不想覆盖时改用 **--output** 指向新目录。
 
 | 参数 | 说明 |
 | --- | --- |
 | **--config PATH** | 使用其他配置文件，默认 **configs/cpu_train.yaml** |
-| **--output PATH** | 使用其他输出目录，默认 **output.root/heterogeneity_study** |
+| **--output PATH** | 使用其他输出目录，默认 **output.root/I={interval}** |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
 
-三步骤默认都使用 **outputs/heterogeneity_study**，所以汇总和绘图不需要额外参数；只有训练时换了 **--output**，才需要给后两步加 **--input**。
+三步骤默认都使用 **outputs/I={interval}**（interval=1 时为 **outputs/I=1**），所以汇总和绘图不需要额外参数；只有训练时换了 **--output**，才需要给后两步加 **--input**。
 
 GPU 配置示例：
 
@@ -56,7 +58,7 @@ python -m experiments.run_heterogeneity \
 训练产物(整个outputs都会自动创建,给汇总脚本用的)：
 
 ```text
-outputs/heterogeneity_study
+outputs/I={interval}
 ├── study_metadata.json          # 实验矩阵与超参数
 ├── study_summary.csv            # 每次实验的汇总
 └── alpha_x/seed_y/               
@@ -76,7 +78,7 @@ outputs/heterogeneity_study
 python -m experiments.summarize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向该目录即可，例如训练时输出到了outputs/test：
+默认读取 **outputs/I={interval}**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向该目录即可，例如训练时输出到了outputs/test：
 
 ```bash
 python -m experiments.summarize_heterogeneity --input outputs/test
@@ -85,7 +87,7 @@ python -m experiments.summarize_heterogeneity --input outputs/test
 汇总产物(给绘图脚本用的)：
 
 ```text
-outputs/heterogeneity_study/summary/
+outputs/I={interval}/summary/
 ├── per_seed_metrics.csv
 ├── aggregated_metrics.csv
 ├── aggregation_effects.csv
@@ -102,7 +104,7 @@ outputs/heterogeneity_study/summary/
 python -m experiments.visualize_heterogeneity
 ```
 
-默认读取 **outputs/heterogeneity_study/summary**，图表输出到**outputs/heterogeneity_study/plots/**，同时生成 PNG 和 PDF。
+默认读取 **outputs/I={interval}/summary**，图表输出到**outputs/I={interval}/plots/**，同时生成 PNG 和 PDF。
 若汇总输出目录被修改了，同样用 **--input** 指向 该目录：
 
 ```bash
@@ -232,9 +234,37 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
 | **method** | str | **fedavg** | 聚合方法，目前仅支持 **fedavg** | 是 |
-| **interval** | int | **1** | 聚合间隔 | 仅校验 |
+| **interval** | int | **1** | 客户端聚合间隔：每 **interval** 轮执行一次 FedAvg；非聚合轮只做本地训练，服务器仍每轮更新 | 是 |
 
-> 当前训练循环每轮都会执行一次 FedAvg，**interval** 不控制跳轮。
+> **interval=1** 与旧行为完全一致。**interval>1** 时，非聚合轮的 `post_aggregation` 快照等于 `pre_aggregation`，`aggregation_change` 全为 0，并标记 `aggregated=false`；分析聚合边界时应按 `aggregated=true` 过滤。
+
+#### 延迟聚合实验
+
+把 `aggregation.interval` 改成大于 1 的整数，即可让客户端每 I 轮聚合一次：
+
+```yaml
+aggregation:
+  method: fedavg
+  interval: 5
+```
+
+- 默认输出目录为 `outputs/I={interval}`：interval=1 → `outputs/I=1`，interval=5 → `outputs/I=5`。
+- 汇总和绘图时用 `--input` 指向该目录：
+
+```bash
+python -m experiments.run_heterogeneity
+
+python -m experiments.summarize_heterogeneity \
+    --input outputs/I=5
+
+python -m experiments.visualize_heterogeneity \
+    --input outputs/I=5
+```
+
+- `aggregation_effects.csv` 新增 `aggregated` 列；做边界分析时先过滤 `aggregated=true`。
+- 非聚合轮仍然每轮更新服务器，只跳过客户端 FedAvg；`completed_rounds` 仍包含这些轮。
+- 当前配置使用 SGD，聚合后客户端 optimizer state 不会造成额外影响；若改用 Adam/AdamW，聚合只平均模型参数、不平均 optimizer state，建议保持 SGD 或在聚合时重置/聚合优化器状态，避免第二个混淆。
+- 目前全局测试评估使用 `clients[0]`。I>1 的非聚合轮各客户端参数不同，因此 `test_accuracy` 是单个客户端视角，不是所有客户端平均。
 
 ### diagnostics
 
@@ -254,7 +284,7 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 | 字段 | 类型 | 默认值 | 说明 | 生效 |
 | --- | --- | --- | --- | --- |
-| **root** | str | **outputs** | 输出根目录；默认实验目录为 **output.root** 下的 **heterogeneity_study** | 是 |
+| **root** | str | **outputs** | 输出根目录；默认实验目录为 **output.root** 下的 **I={interval}** | 是 |
 | **save_checkpoints** | bool | **true** | 是否保存 checkpoint | 否 |
 | **checkpoint_every_rounds** | int | **1** | checkpoint 保存间隔 | 否 |
 

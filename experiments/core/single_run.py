@@ -326,6 +326,23 @@ def run_single_experiment(
     weight_decay = float(training_config["weight_decay"])
     betas = training_config.get("betas")
 
+    aggregation_config = config.get("aggregation", {})
+
+    aggregation_interval = aggregation_config.get(
+        "interval",
+        1,
+    )
+
+    if (
+        isinstance(aggregation_interval, bool)
+        or not isinstance(aggregation_interval, int)
+        or aggregation_interval < 1
+    ):
+
+        raise ValueError(
+            "aggregation.interval must be a positive integer."
+        )
+
     # =====================================
     # 5.2 创建独立实验目录
     # =====================================
@@ -535,6 +552,8 @@ def run_single_experiment(
 
         "record_diagnostics": record_diagnostics,
 
+        "aggregation_interval": aggregation_interval,
+
         "save_raw_diagnostics": save_raw_diagnostics,
 
         "patience": patience,
@@ -602,6 +621,8 @@ def run_single_experiment(
 
         max_batches_per_client=max_batches_per_client,
 
+        aggregation_interval=aggregation_interval,
+
         save_raw_diagnostics=save_raw_diagnostics,
 
         patience=patience,
@@ -660,6 +681,8 @@ def run_single_experiment(
         "seed": seed,
 
         "heterogeneity": config["data"]["heterogeneity"],
+
+        "aggregation_interval": aggregation_interval,
 
         "num_clients": num_clients,
 

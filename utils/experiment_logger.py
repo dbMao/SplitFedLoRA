@@ -7,6 +7,7 @@ import torch
 
 CSV_FIELDS = [
     "round",
+    "aggregated",
     "client_id",
     "client_examples",
     "client_steps",
@@ -192,6 +193,10 @@ def compact_diagnostics(diagnostics):
 
             result[phase] = diagnostics[phase]
 
+    if "aggregated" in diagnostics:
+
+        result["aggregated"] = diagnostics["aggregated"]
+
     return to_jsonable(result)
 
 
@@ -296,10 +301,20 @@ class ExperimentLogger:
             "aggregation_change"
         )
 
+        aggregated = result.get("aggregated")
+
+        if aggregated is None:
+
+            aggregated = diagnostics.get(
+                "aggregated",
+                True,
+            )
+
         for client_id in range(num_clients):
 
             row = {
                 "round": round_index,
+                "aggregated": int(bool(aggregated)),
                 "client_id": client_id,
             }
 
@@ -523,6 +538,8 @@ class ExperimentLogger:
 
         record = {
             "round": round_index,
+
+            "aggregated": result.get("aggregated"),
 
             "completed": result.get("completed"),
 
