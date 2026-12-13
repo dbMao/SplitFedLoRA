@@ -200,6 +200,7 @@ def run_splitfed_experiment(
     # 跨轮轨迹状态
     previous_server_update = None
     previous_post_gradients = None
+    previous_aggregated = None
 
     # =====================================
     # 3. 执行多轮训练
@@ -259,6 +260,8 @@ def run_splitfed_experiment(
         server_update = server_after - server_before
 
         trajectory = {
+            "previous_aggregated": previous_aggregated,
+
             "server_update_norm": float(
                 torch.linalg.vector_norm(server_update)
             ),
@@ -276,6 +279,9 @@ def run_splitfed_experiment(
         }
 
         previous_server_update = server_update
+
+        # 仅供下一轮判断 round_start 是否来自聚合后状态
+        previous_aggregated = should_aggregate
 
         if (
             record_diagnostics

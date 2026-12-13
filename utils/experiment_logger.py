@@ -30,10 +30,22 @@ CSV_FIELDS = [
     "local_gradient_shift",
     "local_gradient_direction_similarity",
 
+    "local_mixture_mean_shift",
+    "local_mixture_variance_shift",
+    "local_mixture_covariance_shift",
+    "local_mixture_mean_relative_shift",
+    "local_mixture_covariance_relative_shift",
+
     "aggregation_mean_shift",
     "aggregation_covariance_shift",
     "aggregation_gradient_shift",
     "aggregation_gradient_direction_similarity",
+
+    "aggregation_mixture_mean_shift",
+    "aggregation_mixture_variance_shift",
+    "aggregation_mixture_covariance_shift",
+    "aggregation_mixture_mean_relative_shift",
+    "aggregation_mixture_covariance_relative_shift",
 ]
 
 
@@ -484,6 +496,30 @@ class ExperimentLogger:
                             source_name,
                             client_id,
                         )
+                    )
+
+            # -----------------------------
+            # Mixture-distribution Changes
+            # -----------------------------
+
+            for prefix, change in (
+                ("local", local_change),
+                ("aggregation", aggregation_change),
+            ):
+
+                if change is None:
+                    continue
+
+                for name in (
+                    "mixture_mean_shift",
+                    "mixture_variance_shift",
+                    "mixture_covariance_shift",
+                    "mixture_mean_relative_shift",
+                    "mixture_covariance_relative_shift",
+                ):
+
+                    row[f"{prefix}_{name}"] = (
+                        change.get(name)
                     )
 
             rows.append(row)

@@ -485,6 +485,15 @@ def main(argv=None):
     )
 
     parser.add_argument(
+        "--interval",
+        type=int,
+        default=None,
+        help=(
+            "覆盖 aggregation.interval；不指定时读取配置文件。"
+        ),
+    )
+
+    parser.add_argument(
         "--train-batch-size",
         type=int,
         default=None,
@@ -593,6 +602,16 @@ def main(argv=None):
     # =====================================
 
     base_config = load_config(args.config)
+
+    if args.interval is not None:
+
+        if args.interval < 1:
+            parser.error("--interval must be >= 1.")
+
+        base_config.setdefault(
+            "aggregation",
+            {},
+        )["interval"] = args.interval
 
     aggregation_interval = base_config.get(
         "aggregation",

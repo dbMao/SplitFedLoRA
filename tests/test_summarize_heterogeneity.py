@@ -48,6 +48,7 @@ def make_record(round_id=1):
             "test_accuracy": 0.9,
         },
         "trajectory": {
+            "previous_aggregated": None,
             "server_update_norm": 0.01,
             "server_update_similarity": 0.9,
             "post_to_next_pre_similarity": 0.8,
@@ -56,6 +57,32 @@ def make_record(round_id=1):
             "round_start": phase_data,
             "pre_aggregation": phase_data,
             "post_aggregation": phase_data,
+            "local_training_change": {
+                "mean_shift": [0.05, 0.06],
+                "variance_shift": [0.07, 0.08],
+                "covariance_shift": [0.09, 0.10],
+                "gradient_shift": [0.005, 0.006],
+                "gradient_direction_similarity": [0.995, 0.994],
+                "gradient_norm_change": [-0.05, -0.06],
+                "gradient_cosine_change": [
+                    [0.0, -0.02],
+                    [-0.02, 0.0],
+                ],
+                "pairwise_mean_distance_change": [
+                    [0.0, 0.01],
+                    [0.01, 0.0],
+                ],
+                "pairwise_covariance_distance_change": [
+                    [0.0, 0.02],
+                    [0.02, 0.0],
+                ],
+                "mixture_mean_shift": 0.04,
+                "mixture_variance_shift": 0.05,
+                "mixture_covariance_shift": 0.06,
+                "mixture_mean_relative_shift": 0.01,
+                "mixture_variance_relative_shift": 0.02,
+                "mixture_covariance_relative_shift": 0.03,
+            },
             "aggregation_change": {
                 "mean_shift": [0.1, 0.2],
                 "variance_shift": [0.2, 0.3],
@@ -75,6 +102,12 @@ def make_record(round_id=1):
                     [0.0, 0.04],
                     [0.04, 0.0],
                 ],
+                "mixture_mean_shift": 0.08,
+                "mixture_variance_shift": 0.09,
+                "mixture_covariance_shift": 0.10,
+                "mixture_mean_relative_shift": 0.02,
+                "mixture_variance_relative_shift": 0.03,
+                "mixture_covariance_relative_shift": 0.04,
             },
         },
     }
@@ -377,6 +410,92 @@ def test_summarize_study_marks_aggregation_rounds(tmp_path):
         report = json.load(f)
 
     assert report["aggregation_interval"] == 2
+
+
+def test_summarize_study_writes_change_comparison(tmp_path):
+
+    write_study_metadata(
+        tmp_path,
+        alphas=[0.0],
+        seeds=[123],
+        num_rounds=2,
+        aggregation_interval=2,
+    )
+
+    record_1 = make_record(round_id=1)
+    record_1["diagnostics"]["aggregated"] = False
+
+    record_2 = make_record(round_id=2)
+    record_2["diagnostics"]["aggregated"] = True
+
+    write_experiment_records(
+        tmp_path,
+        alpha=0.0,
+        seed=123,
+        records=[record_1, record_2],
+    )
+
+    summarize_study(tmp_path)
+
+    with (
+        tmp_path / "summary" / "round_change_comparison.csv"
+    ).open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    by_round = {
+        int(row["round"]): row
+        for row in rows
+    }
+
+    assert by_round[1]["aggregated"] == "False"
+    assert by_round[1]["aggregation_mean_shift"] == ""
+    assert float(by_round[1]["local_mean_shift"]) == pytest.approx(
+        0.055
+    )
+
+    assert by_round[2]["aggregated"] == "True"
+    assert float(
+        by_round[2]["aggregation_mean_shift"]
+    ) == pytest.approx(0.15)
+    assert float(
+        by_round[2]["local_mean_shift"]
+    ) == pytest.approx(0.055)
+    assert float(
+        by_round[2]["mean_shift_ratio"]
+    ) == pytest.approx(0.15 / 0.055)
+    assert float(
+        by_round[2]["mixture_mean_shift_ratio"]
+    ) == pytest.approx(0.08 / 0.04)
+
+    with (
+        tmp_path / "summary" / "aggregated_change_comparison.csv"
+    ).open(encoding="utf-8-sig") as f:
+        comparison_rows = list(csv.DictReader(f))
+
+    by_aggregated = {
+        row["aggregated"]: row
+        for row in comparison_rows
+    }
+
+    assert by_aggregated["False"][
+        "aggregation_mean_shift_mean"
+    ] == ""
+
+    assert float(
+        by_aggregated["False"]["local_mean_shift_mean"]
+    ) == pytest.approx(0.055)
+
+    assert float(
+        by_aggregated["True"]["aggregation_mean_shift_mean"]
+    ) == pytest.approx(0.15)
+
+    with (
+        tmp_path / "summary" / "summary_report.json"
+    ).open(encoding="utf-8") as f:
+        report = json.load(f)
+
+    assert report["num_round_change_records"] == 2
+    assert report["num_change_comparison_records"] == 2
 
 
 def test_summarize_study_rejects_round_gaps(tmp_path):

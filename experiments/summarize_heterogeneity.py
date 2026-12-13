@@ -27,6 +27,61 @@ METRICS = [
     "gradient_consistency_error",
 ]
 
+MIXTURE_METRICS = [
+    "mixture_mean_shift",
+    "mixture_variance_shift",
+    "mixture_covariance_shift",
+    "mixture_mean_relative_shift",
+    "mixture_variance_relative_shift",
+    "mixture_covariance_relative_shift",
+]
+
+CHANGE_METRIC_KEYS = [
+    "mean_shift",
+    "variance_shift",
+    "covariance_shift",
+    "gradient_shift",
+    "gradient_direction_similarity",
+    "gradient_norm_change",
+    "gradient_cosine_change",
+    "pairwise_mean_distance_change",
+    "pairwise_covariance_distance_change",
+    *MIXTURE_METRICS,
+]
+
+LOCAL_COMPARISON_FIELDS = [
+    f"local_{key}"
+    for key in CHANGE_METRIC_KEYS
+]
+
+AGGREGATION_COMPARISON_FIELDS = [
+    f"aggregation_{key}"
+    for key in CHANGE_METRIC_KEYS
+]
+
+RATIO_FIELDS = [
+    "mean_shift_ratio",
+    "covariance_shift_ratio",
+    "mixture_mean_shift_ratio",
+    "mixture_covariance_shift_ratio",
+]
+
+COMPARISON_METRICS = [
+    "local_mean_shift",
+    "local_covariance_shift",
+    "local_mixture_mean_shift",
+    "local_mixture_covariance_shift",
+    "local_mixture_mean_relative_shift",
+    "local_mixture_covariance_relative_shift",
+    "aggregation_mean_shift",
+    "aggregation_covariance_shift",
+    "aggregation_mixture_mean_shift",
+    "aggregation_mixture_covariance_shift",
+    "aggregation_mixture_mean_relative_shift",
+    "aggregation_mixture_covariance_relative_shift",
+    *RATIO_FIELDS,
+]
+
 
 # ============================================================
 # 2. 基础数据检查
@@ -170,7 +225,7 @@ def extract_change_metrics(change_data, context):
             f"变化诊断数据格式错误：{context}"
         )
 
-    return {
+    metrics = {
         "mean_shift": calculate_mean(
             change_data["mean_shift"],
             context,
@@ -216,6 +271,40 @@ def extract_change_metrics(change_data, context):
             context,
         ),
     }
+
+    # 混合分布指标是后加的；旧实验没有这些字段。
+    for key in MIXTURE_METRICS:
+
+        value = change_data.get(key)
+
+        metrics[key] = (
+            None
+            if value is None
+            else validate_number(value, context)
+        )
+
+    return metrics
+
+
+def empty_change_metrics():
+    """用于缺失 local_training_change 的旧实验。"""
+
+    return {
+        key: None
+        for key in CHANGE_METRIC_KEYS
+    }
+
+
+def safe_ratio(numerator, denominator):
+    """计算比值；缺失或分母接近 0 时返回 None。"""
+
+    if numerator is None or denominator is None:
+        return None
+
+    if abs(denominator) <= 1e-12:
+        return None
+
+    return numerator / denominator
 
 
 # ============================================================
@@ -413,6 +502,7 @@ def read_single_experiment(
 
     per_seed_rows = []
     aggregation_rows = []
+    round_change_rows = []
     training_rows = []
 
     seen_rounds = set()
@@ -541,7 +631,80 @@ def read_single_experiment(
                 context,
             )
 
+            local_change_data = diagnostics.get(
+                "local_training_change"
+            )
+
+            if isinstance(local_change_data, dict):
+
+                local_changes = extract_change_metrics(
+                    local_change_data,
+                    context,
+                )
+
+            else:
+
+                local_changes = empty_change_metrics()
+
             trajectory = record.get("trajectory") or {}
+
+            previous_aggregated = trajectory.get(
+                "previous_aggregated"
+            )
+
+            if previous_aggregated not in (None, True, False):
+                raise ValueError(
+                    f"previous_aggregated 必须为布尔值或 null："
+                    f"{context}"
+                )
+
+            local_comparison = {
+                f"local_{key}": value
+                for key, value in local_changes.items()
+            }
+
+            if aggregated:
+
+                aggregation_comparison = {
+                    f"aggregation_{key}": value
+                    for key, value in changes.items()
+                }
+
+            else:
+
+                # 非聚合轮没有聚合漂移，留空而不是写 0。
+                aggregation_comparison = {
+                    f"aggregation_{key}": None
+                    for key in changes
+                }
+
+            comparison_row = {
+                "alpha": alpha,
+                "seed": seed,
+                "round": round_id,
+                "aggregated": aggregated,
+                "previous_aggregated": previous_aggregated,
+                **local_comparison,
+                **aggregation_comparison,
+            }
+
+            for field in (
+                "mean_shift",
+                "covariance_shift",
+                "mixture_mean_shift",
+                "mixture_covariance_shift",
+            ):
+
+                comparison_row[f"{field}_ratio"] = safe_ratio(
+                    comparison_row.get(
+                        f"aggregation_{field}"
+                    ),
+                    comparison_row.get(
+                        f"local_{field}"
+                    ),
+                )
+
+            round_change_rows.append(comparison_row)
 
             aggregation_rows.append({
                 "alpha": alpha,
@@ -594,6 +757,7 @@ def read_single_experiment(
     return (
         per_seed_rows,
         aggregation_rows,
+        round_change_rows,
         training_rows,
     )
 
@@ -762,6 +926,83 @@ def aggregate_training_metrics(
     return results
 
 
+def aggregate_change_comparison(
+    rows,
+    expected_seeds,
+    strict_seeds=True,
+):
+    """
+    按 alpha 和 aggregated 聚合“本地训练 vs 聚合边界”的表示变化。
+
+    非聚合轮的 aggregation_* 指标为空，因此只统计 local_*；
+    这样不会把“没有聚合”误当成“聚合漂移为 0”。
+    """
+
+    grouped = defaultdict(list)
+
+    for row in rows:
+
+        key = (
+            row["alpha"],
+            row["aggregated"],
+        )
+
+        grouped[key].append(row)
+
+    results = []
+
+    for key, group in sorted(grouped.items()):
+
+        alpha, aggregated = key
+
+        actual_seeds = {
+            row["seed"]
+            for row in group
+        }
+
+        if (
+            strict_seeds
+            and actual_seeds != set(expected_seeds)
+        ):
+            raise ValueError(
+                f"变化对比统计缺少 Seed："
+                f"alpha={alpha}, aggregated={aggregated}"
+            )
+
+        result = {
+            "alpha": alpha,
+            "aggregated": aggregated,
+            "num_seeds": len(actual_seeds),
+            "num_rounds": len(group),
+        }
+
+        for metric in COMPARISON_METRICS:
+
+            values = [
+                float(row[metric])
+                for row in group
+                if row.get(metric) not in (None, "")
+            ]
+
+            if values:
+
+                result[f"{metric}_mean"] = mean(values)
+                result[f"{metric}_std"] = (
+                    stdev(values)
+                    if len(values) > 1
+                    else 0.0
+                )
+
+            else:
+
+                result[f"{metric}_mean"] = None
+                result[f"{metric}_std"] = None
+
+        results.append(result)
+
+    return results
+
+
 # ============================================================
 # 8. CSV 和报告保存
 # ============================================================
@@ -798,6 +1039,8 @@ def save_summary_report(
     per_seed_rows,
     aggregated_rows,
     aggregation_rows,
+    round_change_rows,
+    change_comparison_rows,
 ):
     """保存汇总过程的基本信息。"""
 
@@ -817,6 +1060,12 @@ def save_summary_report(
         "num_aggregated_records": len(aggregated_rows),
 
         "num_aggregation_records": len(aggregation_rows),
+
+        "num_round_change_records": len(round_change_rows),
+
+        "num_change_comparison_records": len(
+            change_comparison_rows
+        ),
 
         "status": "completed",
     }
@@ -887,6 +1136,7 @@ def summarize_study(input_root):
 
     per_seed_rows = []
     aggregation_rows = []
+    round_change_rows = []
     training_rows = []
 
     for (alpha, seed), file_path in sorted(
@@ -905,10 +1155,16 @@ def summarize_study(input_root):
             allow_missing_rounds=early_stopping,
         )
 
-        per_seed, aggregation, training = result
+        (
+            per_seed,
+            aggregation,
+            round_changes,
+            training,
+        ) = result
 
         per_seed_rows.extend(per_seed)
         aggregation_rows.extend(aggregation)
+        round_change_rows.extend(round_changes)
         training_rows.extend(training)
 
     # ----------------------------------------
@@ -927,6 +1183,12 @@ def summarize_study(input_root):
         strict_seeds=not early_stopping,
     )
 
+    change_comparison_rows = aggregate_change_comparison(
+        round_change_rows,
+        expected_seeds,
+        strict_seeds=not early_stopping,
+    )
+
     # ----------------------------------------
     # 排序，方便阅读
     # ----------------------------------------
@@ -941,6 +1203,14 @@ def summarize_study(input_root):
     )
 
     aggregation_rows.sort(
+        key=lambda row: (
+            row["alpha"],
+            row["seed"],
+            row["round"],
+        )
+    )
+
+    round_change_rows.sort(
         key=lambda row: (
             row["alpha"],
             row["seed"],
@@ -1007,9 +1277,41 @@ def summarize_study(input_root):
             "gradient_cosine_change",
             "pairwise_mean_distance_change",
             "pairwise_covariance_distance_change",
+            *MIXTURE_METRICS,
             "server_update_norm",
             "server_update_similarity",
             "post_to_next_pre_similarity",
+        ],
+    )
+
+    write_csv(
+        summary_dir / "round_change_comparison.csv",
+        round_change_rows,
+        [
+            "alpha",
+            "seed",
+            "round",
+            "aggregated",
+            "previous_aggregated",
+            *LOCAL_COMPARISON_FIELDS,
+            *AGGREGATION_COMPARISON_FIELDS,
+            *RATIO_FIELDS,
+        ],
+    )
+
+    write_csv(
+        summary_dir / "aggregated_change_comparison.csv",
+        change_comparison_rows,
+        [
+            "alpha",
+            "aggregated",
+            "num_seeds",
+            "num_rounds",
+            *[
+                f"{metric}_{stat}"
+                for metric in COMPARISON_METRICS
+                for stat in ("mean", "std")
+            ],
         ],
     )
 
@@ -1056,6 +1358,8 @@ def summarize_study(input_root):
         per_seed_rows=per_seed_rows,
         aggregated_rows=aggregated_rows,
         aggregation_rows=aggregation_rows,
+        round_change_rows=round_change_rows,
+        change_comparison_rows=change_comparison_rows,
     )
 
     print("=" * 60)
@@ -1064,6 +1368,8 @@ def summarize_study(input_root):
     print(f"Per-seed records  : {len(per_seed_rows)}")
     print(f"Aggregated records: {len(aggregated_rows)}")
     print(f"Aggregation rows  : {len(aggregation_rows)}")
+    print(f"Round changes     : {len(round_change_rows)}")
+    print(f"Change comparison : {len(change_comparison_rows)}")
     print(f"Output directory  : {summary_dir}")
     print("=" * 60)
 
@@ -1081,7 +1387,7 @@ def main():
     parser.add_argument(
         "--input",
         type=str,
-        default="outputs/heterogeneity_study",
+        default="outputs/I=1",
         help="实验结果根目录。",
     )
 

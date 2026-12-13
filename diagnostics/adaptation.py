@@ -10,6 +10,82 @@ from diagnostics.representation import (
 )
 
 
+def _mixture_moments(representation):
+    """
+    计算多客户端拼接后激活分布的均值、方差和协方差。
+
+    服务器实际接收的是所有客户端拼接后的激活，因此这些
+    混合分布统计量比逐客户端平均更接近服务器视角。
+    """
+
+    means = representation["means"]
+    variances = representation["variances"]
+    num_tokens = representation["num_tokens"]
+
+    if not isinstance(num_tokens, torch.Tensor):
+
+        num_tokens = torch.as_tensor(
+            num_tokens,
+            dtype=means.dtype,
+            device=means.device,
+        )
+
+    weights = num_tokens / num_tokens.sum()
+
+    mixture_mean = (
+        weights[:, None] * means
+    ).sum(dim=0)
+
+    covariances = representation.get("covariances")
+
+    if covariances is not None:
+
+        second_moment = torch.zeros(
+            means.shape[1],
+            means.shape[1],
+            dtype=means.dtype,
+            device=means.device,
+        )
+
+        for weight, mean, covariance in zip(
+            weights,
+            means,
+            covariances,
+        ):
+
+            second_moment += weight * (
+                covariance
+                + torch.outer(mean, mean)
+            )
+
+    else:
+
+        # 没有完整协方差时退化为对角近似。
+        diagonal_second_moment = (
+            weights[:, None]
+            * (variances + means ** 2)
+        ).sum(dim=0)
+
+        second_moment = torch.diag(
+            diagonal_second_moment
+        )
+
+    mixture_covariance = (
+        second_moment
+        - torch.outer(mixture_mean, mixture_mean)
+    )
+
+    mixture_variance = torch.diagonal(
+        mixture_covariance
+    )
+
+    return (
+        mixture_mean,
+        mixture_variance,
+        mixture_covariance,
+    )
+
+
 def capture_round_diagnostics(
     clients,
     server,
@@ -112,6 +188,63 @@ def compare_diagnostic_snapshots(
     )
 
     # =====================================
+    # 1.5 拼接混合分布变化
+    # =====================================
+
+    (
+        mixture_mean_before,
+        mixture_variance_before,
+        mixture_covariance_before,
+    ) = _mixture_moments(rep_before)
+
+    (
+        mixture_mean_after,
+        mixture_variance_after,
+        mixture_covariance_after,
+    ) = _mixture_moments(rep_after)
+
+    mixture_mean_shift = torch.linalg.vector_norm(
+        mixture_mean_after - mixture_mean_before
+    )
+
+    mixture_variance_shift = torch.linalg.vector_norm(
+        mixture_variance_after - mixture_variance_before
+    )
+
+    mixture_covariance_shift = torch.linalg.matrix_norm(
+        mixture_covariance_after - mixture_covariance_before,
+        ord="fro",
+    )
+
+    mixture_mean_norm = torch.linalg.vector_norm(
+        mixture_mean_before
+    )
+
+    mixture_variance_norm = torch.linalg.vector_norm(
+        mixture_variance_before
+    )
+
+    mixture_covariance_norm = torch.linalg.matrix_norm(
+        mixture_covariance_before,
+        ord="fro",
+    )
+
+    mixture_mean_relative_shift = (
+        mixture_mean_shift
+        / mixture_mean_norm.clamp_min(1e-12)
+    )
+
+    mixture_variance_relative_shift = (
+        mixture_variance_shift
+        / mixture_variance_norm.clamp_min(1e-12)
+    )
+
+    mixture_covariance_relative_shift = (
+        mixture_covariance_shift
+        / mixture_covariance_norm.clamp_min(1e-12)
+    )
+
+    # =====================================
     # 2. 获取梯度统计量
     # =====================================
 
@@ -188,6 +321,43 @@ def compare_diagnostic_snapshots(
 
         "pairwise_covariance_distance_change": (
             pairwise_covariance_distance_change
+        ),
+
+        # 服务器实际看到的拼接混合分布变化
+        "mixture_mean_shift": float(
+            mixture_mean_shift
+        ),
+
+        "mixture_variance_shift": float(
+            mixture_variance_shift
+        ),
+
+        "mixture_covariance_shift": float(
+            mixture_covariance_shift
+        ),
+
+        "mixture_mean_relative_shift": float(
+            mixture_mean_relative_shift
+        ),
+
+        "mixture_variance_relative_shift": float(
+            mixture_variance_relative_shift
+        ),
+
+        "mixture_covariance_relative_shift": float(
+            mixture_covariance_relative_shift
+        ),
+
+        "mixture_mean_norm": float(
+            mixture_mean_norm
+        ),
+
+        "mixture_variance_norm": float(
+            mixture_variance_norm
+        ),
+
+        "mixture_covariance_norm": float(
+            mixture_covariance_norm
         ),
 
         "gradient_shift": gradient_shift,

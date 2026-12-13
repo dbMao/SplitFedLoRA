@@ -44,7 +44,7 @@ python -m experiments.run_heterogeneity
 | **--output PATH** | 使用其他输出目录，默认 **output.root/I={interval}** |
 | **--overwrite** | 上述输出目录非空时加该参数，覆盖原结果 |
 
-三步骤默认都使用 **outputs/I={interval}**（interval=1 时为 **outputs/I=1**），所以汇总和绘图不需要额外参数；只有训练时换了 **--output**，才需要给后两步加 **--input**。
+训练默认输出 **outputs/I={interval}**；汇总和绘图默认读取 **outputs/I=1**。如果训练用了其他 I 或 **--output**，需要给后两步加 **--input** 指向对应目录。
 
 GPU 配置示例：
 
@@ -78,7 +78,7 @@ outputs/I={interval}
 python -m experiments.summarize_heterogeneity
 ```
 
-默认读取 **outputs/I={interval}**，输出到该目录下的 **summary/**。如果训练时用了其他 **--output**，加 **--input** 指向该目录即可，例如训练时输出到了outputs/test：
+默认读取 **outputs/I=1**，输出到该目录下的 **summary/**。如果训练时用了其他 I 或 **--output**，加 **--input** 指向该目录即可，例如训练时输出到了outputs/test：
 
 ```bash
 python -m experiments.summarize_heterogeneity --input outputs/test
@@ -91,6 +91,8 @@ outputs/I={interval}/summary/
 ├── per_seed_metrics.csv
 ├── aggregated_metrics.csv
 ├── aggregation_effects.csv
+├── round_change_comparison.csv
+├── aggregated_change_comparison.csv
 ├── per_seed_training_metrics.csv
 ├── aggregated_training_metrics.csv
 └── summary_report.json
@@ -98,13 +100,15 @@ outputs/I={interval}/summary/
 
 其中 **per_seed_training_metrics.csv** 和 **aggregated_training_metrics.csv** 还包含 **test_loss**、**test_accuracy**（全局 CIFAR 测试集）。
 
+**round_change_comparison.csv** 逐轮对比“本地训练变化”和“聚合边界变化”；**aggregated_change_comparison.csv** 按 `aggregated` 分组给出跨 seed 均值/标准差。非聚合轮的 `aggregation_*` 字段留空，避免把“没有聚合”误当成“聚合漂移为 0”。
+
 ### 第 3 步：绘图
 
 ```bash
 python -m experiments.visualize_heterogeneity
 ```
 
-默认读取 **outputs/I={interval}/summary**，图表输出到**outputs/I={interval}/plots/**，同时生成 PNG 和 PDF。
+默认读取 **outputs/I=1/summary**，图表输出到**outputs/I=1/plots/**，同时生成 PNG 和 PDF。
 若汇总输出目录被修改了，同样用 **--input** 指向 该目录：
 
 ```bash
@@ -140,6 +144,36 @@ python -m experiments.visualize_heterogeneity --input outputs/xxx
 
 - Y 轴：训练损失（跨 seed 均值 ± 标准差）。
 - 含义：比较不同 α 的收敛速度。α 越大，曲线通常下降越慢、尾部越高。
+
+### 图 5：05_local_vs_aggregation_shift_vs_round
+
+- 左子图：混合分布均值漂移；右子图：混合分布协方差漂移。
+- 实线：普通本地训练变化（非聚合轮）；虚线：聚合边界变化（聚合轮）。
+- 优先使用服务器实际看到的拼接混合分布指标；旧实验没有时退回逐客户端平均指标。
+- 含义：直接比较“聚合边界跳变”和“普通一轮本地训练漂移”谁更大。
+
+### 图 6：06_change_ratio_vs_round
+
+- 左/右子图：聚合漂移 / 本地训练漂移（均值、协方差）。
+- 水平虚线为 1.0；高于 1 表示聚合边界漂移超过普通本地训练漂移。
+- 只在聚合轮有点。
+
+### 图 7/8：07/08_local_shift_by_round_type
+
+- 图 7：均值漂移；图 8：协方差漂移。
+- 柱状图对比“聚合轮上的本地训练变化”和“非聚合轮上的本地训练变化”。
+- 含义：检查聚合后客户端被同质化，是否让下一轮本地训练漂移变大/变小。
+
+> 旧实验没有 `round_change_comparison.csv` 时，图 5-8 会自动跳过。
+
+### 跨 I 对比图：interval_comparison
+
+由 **experiments.compare_intervals** 生成，读取多个 `outputs/I=*/summary/round_change_comparison.csv`：
+
+- 左上：本地训练漂移 vs 聚合边界漂移（均值），横轴 I。
+- 右上：本地训练漂移 vs 聚合边界漂移（协方差），横轴 I。
+- 左下：聚合 / 本地漂移比值，水平线 1.0。
+- 右下：聚合轮 vs 非聚合轮上的本地训练漂移。
 
 ## 3. 配置文件字段说明
 
@@ -249,20 +283,24 @@ aggregation:
 ```
 
 - 默认输出目录为 `outputs/I={interval}`：interval=1 → `outputs/I=1`，interval=5 → `outputs/I=5`。
-- 汇总和绘图时用 `--input` 指向该目录：
+- 也可以在命令行用 `--interval` 覆盖配置，方便一次跑多个 I：
 
 ```bash
-python -m experiments.run_heterogeneity
+# 分别运行 I=1 / 5 / 20；目标目录已存在时按提示加 --overwrite
+python -m experiments.run_heterogeneity --interval 1
+python -m experiments.run_heterogeneity --interval 5
+python -m experiments.run_heterogeneity --interval 20
 
-python -m experiments.summarize_heterogeneity \
-    --input outputs/I=5
-
-python -m experiments.visualize_heterogeneity \
-    --input outputs/I=5
+# 每个 I 先汇总，再跨 I 对比
+python -m experiments.summarize_heterogeneity --input outputs/I=5
+python -m experiments.compare_intervals --root outputs --output outputs/interval_comparison
 ```
 
+- `experiments.compare_intervals` 会读取所有 `outputs/I=*/summary/round_change_comparison.csv`，输出 `interval_comparison.csv` 和 `interval_comparison.png/pdf`：横轴为 I，对比本地训练漂移、聚合边界漂移、聚合/本地比值。
+- 旧 `outputs/I=1` 不含新的混合分布指标；若要参与跨 I 对比，建议先备份，再用新代码重跑 I=1（或接受脚本自动退回逐客户端指标）。
 - `aggregation_effects.csv` 新增 `aggregated` 列；做边界分析时先过滤 `aggregated=true`。
 - 非聚合轮仍然每轮更新服务器，只跳过客户端 FedAvg；`completed_rounds` 仍包含这些轮。
+- `diagnostics.jsonl` 的 `local_training_change` / `aggregation_change` 新增 `mixture_mean_shift`、`mixture_variance_shift`、`mixture_covariance_shift` 及其相对值；这些是服务器实际收到的“多客户端拼接激活”混合分布漂移，`metrics.csv` 和汇总 CSV 也会带出。
 - 当前配置使用 SGD，聚合后客户端 optimizer state 不会造成额外影响；若改用 Adam/AdamW，聚合只平均模型参数、不平均 optimizer state，建议保持 SGD 或在聚合时重置/聚合优化器状态，避免第二个混淆。
 - 目前全局测试评估使用 `clients[0]`。I>1 的非聚合轮各客户端参数不同，因此 `test_accuracy` 是单个客户端视角，不是所有客户端平均。
 

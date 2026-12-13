@@ -170,6 +170,25 @@ def test_aggregation_effect_on_representation_and_gradient():
         result["mean_shift"] > 0
     )
 
+    # 服务器实际看到的拼接混合分布也发生了变化。
+    for key in (
+        "mixture_mean_shift",
+        "mixture_variance_shift",
+        "mixture_covariance_shift",
+        "mixture_mean_relative_shift",
+        "mixture_variance_relative_shift",
+        "mixture_covariance_relative_shift",
+    ):
+
+        assert isinstance(result[key], float)
+        assert torch.isfinite(
+            torch.tensor(result[key])
+        )
+        assert result[key] >= 0.0
+
+    assert result["mixture_mean_shift"] > 0.0
+    assert result["mixture_covariance_shift"] > 0.0
+
     # =====================================
     # 11. 检查梯度变化
     # =====================================

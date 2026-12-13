@@ -213,10 +213,14 @@ def test_experiment_runner_stops_before_aggregation(tmp_path):
     second_trajectory = result["history"][1]["trajectory"]
 
     assert set(first_trajectory) == {
+        "previous_aggregated",
         "server_update_norm",
         "server_update_similarity",
         "post_to_next_pre_similarity",
     }
+
+    assert first_trajectory["previous_aggregated"] is None
+    assert second_trajectory["previous_aggregated"] is True
 
     assert first_trajectory["server_update_norm"] >= 0.0
 

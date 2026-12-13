@@ -140,6 +140,119 @@ def test_visualization_generates_four_figures(tmp_path):
         assert (plots_dir / f"{name}.pdf").exists()
 
 
+def create_round_change_comparison(root):
+    rows = []
+
+    for alpha in [0.0, 0.6]:
+        for seed in [123, 456]:
+            for round_id in [1, 2, 3, 4]:
+
+                aggregated = round_id % 2 == 0
+
+                local_mean = 0.1 + alpha + round_id / 10
+                local_covariance = 1.0 + alpha + round_id / 10
+                local_mixture_mean = 0.05 + alpha + round_id / 20
+                local_mixture_covariance = (
+                    0.5 + alpha + round_id / 20
+                )
+
+                if aggregated:
+
+                    aggregation_mean = local_mean * 1.5
+                    aggregation_covariance = (
+                        local_covariance * 1.5
+                    )
+                    aggregation_mixture_mean = (
+                        local_mixture_mean * 1.5
+                    )
+                    aggregation_mixture_covariance = (
+                        local_mixture_covariance * 1.5
+                    )
+
+                    mean_ratio = 1.5
+                    covariance_ratio = 1.5
+                    mixture_mean_ratio = 1.5
+                    mixture_covariance_ratio = 1.5
+
+                else:
+
+                    aggregation_mean = ""
+                    aggregation_covariance = ""
+                    aggregation_mixture_mean = ""
+                    aggregation_mixture_covariance = ""
+
+                    mean_ratio = ""
+                    covariance_ratio = ""
+                    mixture_mean_ratio = ""
+                    mixture_covariance_ratio = ""
+
+                rows.append({
+                    "alpha": alpha,
+                    "seed": seed,
+                    "round": round_id,
+                    "aggregated": aggregated,
+                    "previous_aggregated": (
+                        round_id == 1 or round_id % 2 == 1
+                    ),
+                    "local_mean_shift": local_mean,
+                    "aggregation_mean_shift": aggregation_mean,
+                    "mean_shift_ratio": mean_ratio,
+                    "local_covariance_shift": local_covariance,
+                    "aggregation_covariance_shift": (
+                        aggregation_covariance
+                    ),
+                    "covariance_shift_ratio": covariance_ratio,
+                    "local_mixture_mean_shift": (
+                        local_mixture_mean
+                    ),
+                    "aggregation_mixture_mean_shift": (
+                        aggregation_mixture_mean
+                    ),
+                    "mixture_mean_shift_ratio": (
+                        mixture_mean_ratio
+                    ),
+                    "local_mixture_covariance_shift": (
+                        local_mixture_covariance
+                    ),
+                    "aggregation_mixture_covariance_shift": (
+                        aggregation_mixture_covariance
+                    ),
+                    "mixture_covariance_shift_ratio": (
+                        mixture_covariance_ratio
+                    ),
+                })
+
+    write_csv(
+        root / "summary" / "round_change_comparison.csv",
+        rows,
+    )
+
+
+def test_visualization_generates_local_vs_aggregation_figures(
+    tmp_path,
+):
+
+    create_test_study(tmp_path)
+    create_round_change_comparison(tmp_path)
+
+    visualize_heterogeneity(tmp_path)
+
+    plots_dir = tmp_path / "plots"
+
+    expected_names = [
+        "05_local_vs_aggregation_shift_vs_round",
+        "06_change_ratio_vs_round",
+        "07_local_shift_by_round_type_mean",
+        "08_local_shift_by_round_type_covariance",
+    ]
+
+    for name in expected_names:
+        assert (plots_dir / f"{name}.png").exists()
+        assert (plots_dir / f"{name}.pdf").exists()
+
+    assert len(list(plots_dir.glob("*.png"))) == 8
+
+
 def test_visualization_removes_stale_figures(tmp_path):
 
     create_test_study(tmp_path)
